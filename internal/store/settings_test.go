@@ -18,11 +18,11 @@ func TestSettingsStore_DefaultValues(t *testing.T) {
 	if s.CreditBudget != 100 {
 		t.Errorf("expected credit_budget=100, got %d", s.CreditBudget)
 	}
-	if s.VotingState != "open" {
-		t.Errorf("expected voting_state=open, got %q", s.VotingState)
+	if s.Phase != "nominating" || s.PhaseChangeID == 0 {
+		t.Errorf("expected phase nominating with a phase change id, got %q %d", s.Phase, s.PhaseChangeID)
 	}
-	if s.PinsEnabled {
-		t.Error("expected pins_enabled=false")
+	if s.RequireLoginMethod {
+		t.Error("expected require_login_method=false")
 	}
 }
 
@@ -31,9 +31,8 @@ func TestSettingsStore_Update(t *testing.T) {
 	ss := store.NewSettingsStore(db)
 
 	err := ss.Update(&model.Settings{
-		CreditBudget: 200,
-		VotingState:  "revealed",
-		PinsEnabled:  true,
+		CreditBudget:       200,
+		RequireLoginMethod: true,
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
@@ -46,10 +45,28 @@ func TestSettingsStore_Update(t *testing.T) {
 	if s.CreditBudget != 200 {
 		t.Errorf("expected 200, got %d", s.CreditBudget)
 	}
-	if s.VotingState != "revealed" {
-		t.Errorf("expected revealed, got %q", s.VotingState)
+	if !s.RequireLoginMethod {
+		t.Error("expected require_login_method=true")
 	}
-	if !s.PinsEnabled {
-		t.Error("expected pins_enabled=true")
+}
+
+func TestSettingsStore_SetPhase(t *testing.T) {
+	db := newTestDB(t)
+	ss := store.NewSettingsStore(db)
+	before, _ := ss.Get()
+
+	changed, err := ss.SetPhase("voting")
+	if err != nil || !changed {
+		t.Fatalf("SetPhase: changed=%v err=%v", changed, err)
+	}
+	s, _ := ss.Get()
+	if s.Phase != "voting" || s.PhaseChangeID <= before.PhaseChangeID {
+		t.Errorf("expected voting with new id, got %q %d", s.Phase, s.PhaseChangeID)
+	}
+	if changed, _ := ss.SetPhase("voting"); changed {
+		t.Error("same phase must not count as a change")
+	}
+	if _, err := ss.SetPhase("open"); err == nil {
+		t.Error("expected error for invalid phase")
 	}
 }

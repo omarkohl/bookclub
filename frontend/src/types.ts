@@ -1,6 +1,11 @@
 export interface Participant {
   id: number;
   name: string;
+  has_password?: boolean;
+  is_admin?: boolean;
+  /** Shown only to the participant and to admins. */
+  email?: string;
+  can_email?: boolean;
   created_at?: string;
 }
 
@@ -15,10 +20,15 @@ export interface Book {
   created_at?: string;
 }
 
+export type Phase = "nominating" | "voting" | "revealed";
+
 export interface Settings {
   credit_budget: number;
-  voting_state: string;
-  pins_enabled: boolean;
+  phase: Phase;
+  /** Changes with every phase change. */
+  phase_change_id: number;
+  require_login_method: boolean;
+  email_enabled: boolean;
 }
 
 export interface Vote {

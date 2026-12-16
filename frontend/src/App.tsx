@@ -1,9 +1,43 @@
 import { useQuery } from "@tanstack/react-query";
 import { getApiBase, getAdminApiBase, getPathSegments } from "./api";
 import { AdminPage } from "./pages/AdminPage";
+import { SetupPage } from "./pages/SetupPage";
+import { ConfirmEmailPage, LoginLinkPage } from "./pages/LinkPages";
 import { UserPage } from "./pages/UserPage";
+import type { Participant } from "./types";
 
-const { clubSecret, adminSecret } = getPathSegments();
+const { clubSecret, view, token } = getPathSegments();
+
+/** Shows the admin page only to a logged-in admin. */
+function AdminGate() {
+  const { data: me, isLoading } = useQuery<Participant | null>({
+    queryKey: ["me"],
+    queryFn: async () => {
+      const res = await fetch(`${getApiBase()}/me`);
+      if (res.status === 401) return null;
+      if (!res.ok) throw new Error("Failed to fetch session");
+      return res.json();
+    },
+  });
+  if (isLoading) {
+    return <p className="py-12 text-center text-stone-500">Loading...</p>;
+  }
+  if (!me?.is_admin) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-12 text-center">
+        <h1 className="text-2xl font-bold tracking-tight">Book Club Admin</h1>
+        <p className="mt-4 text-stone-500">
+          {me ? `${me.name} is not an admin.` : "You are not logged in."}{" "}
+          <a href="../" className="underline">
+            Log in as an admin
+          </a>{" "}
+          and come back.
+        </p>
+      </div>
+    );
+  }
+  return <AdminPage apiBase={getAdminApiBase()} />;
+}
 
 const REPO_URL = "https://github.com/omarkohl/bookclub";
 
@@ -49,10 +83,25 @@ function App() {
     );
   }
 
-  if (adminSecret !== null) {
+  if (token) {
+    const pages = {
+      setup: SetupPage,
+      login: LoginLinkPage,
+      "confirm-email": ConfirmEmailPage,
+    } as const;
+    const Page = pages[view as keyof typeof pages];
     return (
       <>
-        <AdminPage apiBase={getAdminApiBase()} />
+        <Page apiBase={getApiBase()} token={token} />
+        <Footer />
+      </>
+    );
+  }
+
+  if (view === "admin") {
+    return (
+      <>
+        <AdminGate />
         <Footer />
       </>
     );
