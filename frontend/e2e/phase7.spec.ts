@@ -33,13 +33,17 @@ test.describe("Phase 7: Backlog", () => {
     const backlogSection = page.locator("section").filter({
       has: page.getByRole("heading", { name: "Backlog" }),
     });
-    await expect(backlogSection.getByText("No books in backlog.")).toBeVisible();
+    await expect(
+      backlogSection.getByText("No books in backlog."),
+    ).toBeVisible();
 
     // Add books to backlog
     await backlogSection.getByRole("button", { name: "Add Book" }).click();
     await page.getByLabel("Backlog book title").fill("Dune");
     await page.getByLabel("Backlog author(s)").fill("Frank Herbert");
-    await page.getByLabel("Backlog description").fill("A sci-fi epic about spice");
+    await page
+      .getByLabel("Backlog description")
+      .fill("A sci-fi epic about spice");
     await page.getByRole("button", { name: "Add to Backlog" }).click();
 
     // Form should close, book should appear
@@ -92,9 +96,7 @@ test.describe("Phase 7: Backlog", () => {
     await expect(backlogSection.getByText("Snow Crash")).toBeVisible();
 
     // Nominate from backlog
-    await backlogSection
-      .getByRole("button", { name: "Nominate Dune" })
-      .click();
+    await backlogSection.getByRole("button", { name: "Nominate Dune" }).click();
 
     // Dune should disappear from backlog and appear as nomination
     await expect(backlogSection.getByText("Dune")).not.toBeVisible();
