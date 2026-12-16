@@ -18,15 +18,53 @@ import {
   PlusIcon,
   XIcon,
 } from "../components/Icons";
+import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
+import { AccountPanel } from "../components/AccountPanel";
+import { EmailLogin } from "../components/EmailLogin";
+import { PHASES, formatDeadline } from "../phases";
+import { BACKLOG_PAGE_SIZE, orderBacklog } from "../backlog";
+import { Help } from "../components/Help";
+import { HELP } from "../help";
+import type { Phase } from "../types";
 
-const STORAGE_KEY = "bookclub_participant_id";
+/** What members can do in each phase, shown above the lists. */
+const PHASE_HINTS: Record<Phase, string> = {
+  nominating:
+    "Nominate a book you want to read. You can already vote; you can change your votes until results are revealed.",
+  voting:
+    "Nominations are closed. Distribute your credits before results are revealed.",
+  revealed: "Results are revealed. Nominating and voting are closed.",
+};
 
 export function UserPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState<number | null>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored ? Number(stored) : null;
+  const [loginError, setLoginError] = useState("");
+  // Set when the selected participant must send a password (or set one),
+  // or log in by email.
+  const [pending, setPending] = useState<{
+    participant: Participant;
+    mode: "password" | "setup" | "email";
+  } | null>(null);
+  const [password, setPassword] = useState("");
+  const [showAccount, setShowAccount] = useState(false);
+
+  // The session cookie is the identity. /me answers who we are (null = logged out).
+  const { data: me, isLoading: meLoading } = useQuery<Participant | null>({
+    queryKey: ["me"],
+    queryFn: async () => {
+      const res = await fetch(`${apiBase}/me`);
+      if (res.status === 401) return null;
+      if (!res.ok) throw new Error("Failed to fetch session");
+      return res.json();
+    },
   });
+
+  // Any request that finds the session gone sends us back to the picker.
+  useEffect(() => {
+    const onUnauthorized = () => queryClient.setQueryData(["me"], null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [queryClient]);
 
   const { data: participants = [], isLoading } = useQuery<Participant[]>({
     queryKey: ["participants"],
@@ -40,29 +78,24 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   const { data: books = [] } = useQuery<Book[]>({
     queryKey: ["books"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/books`);
+      const res = await apiFetch(`${apiBase}/books`);
       if (!res.ok) throw new Error("Failed to fetch books");
       return res.json();
     },
+    enabled: !!me,
   });
 
   const { data: settings } = useQuery<Settings>({
     queryKey: ["settings"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/settings`);
+      const res = await apiFetch(`${apiBase}/settings`);
       if (!res.ok) throw new Error("Failed to fetch settings");
       return res.json();
     },
+    enabled: !!me,
   });
 
-  const selectedParticipant = useMemo(() => {
-    if (selectedId === null || participants.length === 0) return null;
-    const found = participants.find((p) => p.id === selectedId);
-    if (!found) {
-      localStorage.removeItem(STORAGE_KEY);
-    }
-    return found ?? null;
-  }, [participants, selectedId]);
+  const selectedParticipant = me ?? null;
 
   const myNomination = useMemo(
     () =>
@@ -76,17 +109,62 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     [books, selectedParticipant],
   );
 
-  const handleSelect = (id: number) => {
-    setSelectedId(id);
-    localStorage.setItem(STORAGE_KEY, String(id));
+  const loggedIn = useCallback(
+    (p: Participant) => {
+      setPending(null);
+      setPassword("");
+      // Drop data cached for a previous user before showing the new one.
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+      queryClient.setQueryData(["me"], p);
+    },
+    [queryClient],
+  );
+
+  const login = async (
+    participant: Participant,
+    extra: { password?: string; new_password?: string } = {},
+  ) => {
+    setLoginError("");
+    const res = await fetch(`${apiBase}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participant_id: participant.id, ...extra }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      switch (body.error) {
+        case "password_required":
+          setPending({ participant, mode: "password" });
+          break;
+        case "setup_required":
+          setPending({ participant, mode: "setup" });
+          break;
+        case "email_login_required":
+          setPending({ participant, mode: "email" });
+          break;
+        case "invalid_password":
+          setLoginError("Wrong password.");
+          break;
+        case "locked_out":
+          setLoginError("Too many wrong attempts. Wait one minute.");
+          break;
+        default:
+          setLoginError(body.error || "Login failed");
+      }
+      return;
+    }
+    loggedIn(await res.json());
   };
 
-  const handleLogout = () => {
-    setSelectedId(null);
-    localStorage.removeItem(STORAGE_KEY);
+  const logout = async (everywhere: boolean) => {
+    await fetch(`${apiBase}/${everywhere ? "logout-all" : "logout"}`, {
+      method: "POST",
+    });
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+    queryClient.setQueryData(["me"], null);
   };
 
-  if (isLoading) {
+  if (isLoading || meLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <p className="text-stone-500">Loading...</p>
@@ -116,7 +194,11 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           {participants.map((p) => (
             <li key={p.id}>
               <button
-                onClick={() => handleSelect(p.id)}
+                onClick={() => {
+                  setPending(null);
+                  setPassword("");
+                  login(p);
+                }}
                 className="w-full rounded-lg border border-stone-200 bg-white px-4 py-3 text-left font-medium transition-colors hover:border-stone-300 hover:bg-stone-50 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               >
                 {p.name}
@@ -124,33 +206,152 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             </li>
           ))}
         </ul>
+        {pending && pending.mode !== "email" && (
+          <form
+            className="mt-6 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              login(
+                pending.participant,
+                pending.mode === "password"
+                  ? { password }
+                  : { new_password: password },
+              );
+            }}
+          >
+            <p className="text-sm text-stone-600">
+              {pending.mode === "password"
+                ? `Enter the password for ${pending.participant.name}.`
+                : `${pending.participant.name}, this club requires a password. Choose one (at least 8 characters).`}
+            </p>
+            <input
+              type="password"
+              autoFocus
+              autoComplete={
+                pending.mode === "password"
+                  ? "current-password"
+                  : "new-password"
+              }
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-label={
+                pending.mode === "password" ? "Password" : "New password"
+              }
+              className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            />
+            <button
+              type="submit"
+              disabled={!password}
+              className="w-full rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+            >
+              Log in
+            </button>
+          </form>
+        )}
+        {pending &&
+          (pending.mode === "email" ||
+            (pending.mode === "password" && pending.participant.can_email)) && (
+            <div className="mt-4 space-y-2">
+              <p className="text-sm text-stone-600">
+                {pending.mode === "email"
+                  ? `${pending.participant.name}, log in with a link sent to your email address.`
+                  : "Or log in with a link sent to your email address."}
+              </p>
+              <EmailLogin
+                key={pending.participant.id}
+                apiBase={apiBase}
+                participant={pending.participant}
+                onLoggedIn={loggedIn}
+              />
+            </div>
+          )}
+        {loginError && (
+          <p role="alert" className="mt-4 text-center text-sm text-red-600">
+            {loginError}
+          </p>
+        )}
       </div>
     );
   }
 
-  const isRevealed = settings?.voting_state === "revealed";
+  const phase = settings?.phase;
+  const canNominate = phase === "nominating";
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold tracking-tight">Book Club</h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <span className="text-sm text-stone-500">
             {selectedParticipant.name}
           </span>
+          {selectedParticipant.is_admin && (
+            <a
+              href="admin/"
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            >
+              Admin
+            </a>
+          )}
           <button
-            onClick={handleLogout}
+            onClick={() => setShowAccount((v) => !v)}
+            aria-expanded={showAccount}
+            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+          >
+            Account
+          </button>
+          <button
+            onClick={() => logout(false)}
             className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
             Logout
           </button>
+          <button
+            onClick={() => logout(true)}
+            title="End your sessions on all devices"
+            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+          >
+            Log out everywhere
+          </button>
         </div>
       </div>
 
-      {!isRevealed && (
+      {showAccount && (
+        <AccountPanel
+          apiBase={apiBase}
+          me={selectedParticipant}
+          emailEnabled={!!settings?.email_enabled}
+        />
+      )}
+
+      {settings && phase && (
+        <p
+          data-testid="phase-banner"
+          className="mt-6 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600"
+        >
+          <span className="font-semibold text-stone-900">
+            {PHASES.find((p) => p.value === phase)?.label} phase.
+          </span>{" "}
+          {PHASE_HINTS[phase]}
+          <Help {...HELP.phases} />
+          {settings.nominating_deadline && phase === "nominating" && (
+            <span className="mt-1 block">
+              Nominating ends{" "}
+              {formatDeadline(settings.nominating_deadline, settings.timezone)}.
+            </span>
+          )}
+          {settings.voting_deadline && phase !== "revealed" && (
+            <span className="mt-1 block">
+              Voting ends{" "}
+              {formatDeadline(settings.voting_deadline, settings.timezone)}.
+            </span>
+          )}
+        </p>
+      )}
+
+      {canNominate && (
         <NominationSection
           apiBase={apiBase}
-          participantId={selectedParticipant.id}
           myNomination={myNomination}
           queryClient={queryClient}
         />
@@ -169,8 +370,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
 
       <BacklogSection
         apiBase={apiBase}
-        participantId={selectedParticipant.id}
-        isRevealed={isRevealed}
+        canNominate={canNominate}
         queryClient={queryClient}
       />
     </div>
@@ -179,12 +379,10 @@ export function UserPage({ apiBase }: { apiBase: string }) {
 
 function NominationSection({
   apiBase,
-  participantId,
   myNomination,
   queryClient,
 }: {
   apiBase: string;
-  participantId: number;
   myNomination: Book | undefined;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
@@ -203,9 +401,8 @@ function NominationSection({
       authors: string;
       description: string;
       link: string;
-      participant_id: number;
     }) => {
-      const res = await fetch(`${apiBase}/books`, {
+      const res = await apiFetch(`${apiBase}/books`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -236,10 +433,10 @@ function NominationSection({
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${apiBase}/books/${myNomination!.id}`, {
+      const res = await apiFetch(`${apiBase}/books/${myNomination!.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, participant_id: participantId }),
+        body: JSON.stringify(data),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -255,7 +452,7 @@ function NominationSection({
 
   const deleteMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/${bookId}`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -270,10 +467,8 @@ function NominationSection({
 
   const moveToBacklogMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/${bookId}/move-to-backlog`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}/move-to-backlog`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ participant_id: participantId }),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -298,7 +493,6 @@ function NominationSection({
       authors: a,
       description: description.trim(),
       link: link.trim(),
-      participant_id: participantId,
     });
   };
 
@@ -309,7 +503,9 @@ function NominationSection({
 
   return (
     <section className="mt-8">
-      <h2 className="text-lg font-semibold">Your Nomination</h2>
+      <h2 className="text-lg font-semibold">
+        Your Nomination <Help {...HELP.nominations} />
+      </h2>
       {myNomination ? (
         editing ? (
           <div className="mt-3 rounded-lg border border-stone-200 bg-white p-4">
@@ -457,16 +653,16 @@ function NominationSection({
 
 function BacklogSection({
   apiBase,
-  participantId,
-  isRevealed,
+  canNominate,
   queryClient,
 }: {
   apiBase: string;
-  participantId: number;
-  isRevealed: boolean;
+  canNominate: boolean;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
   const [search, setSearch] = useState("");
+  const [shown, setShown] = useState(BACKLOG_PAGE_SIZE);
+  const [addedIds, setAddedIds] = useState<number[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState("");
   const [authors, setAuthors] = useState("");
@@ -478,7 +674,7 @@ function BacklogSection({
   const { data: backlog = [] } = useQuery<Book[]>({
     queryKey: ["backlog"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/backlog`);
+      const res = await apiFetch(`${apiBase}/backlog`);
       if (!res.ok) throw new Error("Failed to fetch backlog");
       return res.json();
     },
@@ -491,7 +687,7 @@ function BacklogSection({
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${apiBase}/backlog`, {
+      const res = await apiFetch(`${apiBase}/backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -500,9 +696,10 @@ function BacklogSection({
         const body = await res.json();
         throw new Error(body.error || "Failed to add to backlog");
       }
-      return res.json();
+      return res.json() as Promise<Book>;
     },
-    onSuccess: () => {
+    onSuccess: (book) => {
+      setAddedIds((ids) => [book.id, ...ids]);
       queryClient.invalidateQueries({ queryKey: ["backlog"] });
       setTitle("");
       setAuthors("");
@@ -514,13 +711,10 @@ function BacklogSection({
 
   const nominateMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/nominate-from-backlog`, {
+      const res = await apiFetch(`${apiBase}/books/nominate-from-backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          book_id: bookId,
-          participant_id: participantId,
-        }),
+        body: JSON.stringify({ book_id: bookId }),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -536,7 +730,7 @@ function BacklogSection({
 
   const deleteMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/${bookId}`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -562,7 +756,7 @@ function BacklogSection({
         link: string;
       };
     }) => {
-      const res = await fetch(`${apiBase}/books/${bookId}`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -579,16 +773,12 @@ function BacklogSection({
     },
   });
 
-  const filtered = useMemo(() => {
-    if (!search.trim()) return backlog;
-    const q = search.toLowerCase();
-    return backlog.filter(
-      (b) =>
-        b.title.toLowerCase().includes(q) ||
-        b.authors.toLowerCase().includes(q) ||
-        (b.description?.toLowerCase().includes(q) ?? false),
-    );
-  }, [backlog, search]);
+  const filtered = useMemo(
+    () => orderBacklog(backlog, search, addedIds),
+    [backlog, search, addedIds],
+  );
+  const searching = search.trim() !== "";
+  const visible = searching ? filtered : filtered.slice(0, shown);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -611,7 +801,9 @@ function BacklogSection({
   return (
     <section className="mt-8">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Backlog</h2>
+        <h2 className="text-lg font-semibold">
+          Backlog <Help {...HELP.backlog} />
+        </h2>
         <button
           onClick={() => setShowAdd(!showAdd)}
           className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
@@ -693,9 +885,13 @@ function BacklogSection({
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
-          {filtered.map((book) =>
+          {visible.map((book) =>
             editingId === book.id ? (
-              <li key={book.id} className="px-4 py-3">
+              <li
+                key={book.id}
+                data-testid="backlog-item"
+                className="px-4 py-3"
+              >
                 <BookEditForm
                   book={book}
                   onSave={(data) =>
@@ -706,7 +902,11 @@ function BacklogSection({
                 />
               </li>
             ) : (
-              <li key={book.id} className="px-4 py-3">
+              <li
+                key={book.id}
+                data-testid="backlog-item"
+                className="px-4 py-3"
+              >
                 <BookCard
                   book={book}
                   expanded={expandedId === book.id}
@@ -722,7 +922,7 @@ function BacklogSection({
                       >
                         <PencilIcon /> Edit
                       </button>
-                      {!isRevealed && (
+                      {canNominate && (
                         <button
                           onClick={() => nominateMutation.mutate(book.id)}
                           disabled={nominateMutation.isPending}
@@ -748,6 +948,14 @@ function BacklogSection({
           )}
         </ul>
       )}
+      {!searching && filtered.length > shown && (
+        <button
+          onClick={() => setShown(shown + BACKLOG_PAGE_SIZE)}
+          className="mt-3 w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+        >
+          Show more
+        </button>
+      )}
     </section>
   );
 }
@@ -767,15 +975,13 @@ function VotingSection({
   settings: Settings;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
-  const isRevealed = settings.voting_state === "revealed";
+  const isRevealed = settings.phase === "revealed";
   const [showAlreadySaved, setShowAlreadySaved] = useState(false);
 
   const { data: myVotes = [] } = useQuery<Vote[]>({
     queryKey: ["votes", participantId],
     queryFn: async () => {
-      const res = await fetch(
-        `${apiBase}/votes?participant_id=${participantId}`,
-      );
+      const res = await apiFetch(`${apiBase}/votes`);
       if (!res.ok) throw new Error("Failed to fetch votes");
       return res.json();
     },
@@ -784,7 +990,7 @@ function VotingSection({
   const { data: scores = [] } = useQuery<BookScore[]>({
     queryKey: ["scores"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/scores`);
+      const res = await apiFetch(`${apiBase}/scores`);
       if (!res.ok) throw new Error("Failed to fetch scores");
       return res.json();
     },
@@ -847,13 +1053,10 @@ function VotingSection({
 
   const voteMutation = useMutation({
     mutationFn: async (votes: { book_id: number; credits: number }[]) => {
-      const res = await fetch(`${apiBase}/votes`, {
+      const res = await apiFetch(`${apiBase}/votes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          participant_id: participantId,
-          votes,
-        }),
+        body: JSON.stringify({ votes }),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -912,7 +1115,7 @@ function VotingSection({
     <section className="mt-8">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">
-          {isRevealed ? "Results" : "Vote"}
+          {isRevealed ? "Results" : "Vote"} <Help {...HELP.voting} />
         </h2>
         {!isRevealed && (
           <div className="flex items-center gap-3 text-sm">
