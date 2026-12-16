@@ -51,13 +51,13 @@ e2e-headed: build ## Run Playwright e2e tests with visible browser
 dev: ## Start both backend and frontend dev servers
 	@echo "Starting Go backend on :8080 and Vite on :5173..."
 	@echo "  User UI:  http://localhost:5173/club/"
-	@echo "  Admin UI: http://localhost:5173/club/admin/admin/"
+	@echo "  Admin UI: http://localhost:5173/club/admin/"
 	@bash -c 'trap "kill 0" EXIT; $(MAKE) dev-backend & $(MAKE) dev-frontend & wait -n; exit 1'
 
 dev-frontend: ## Start Vite dev server (frontend only, proxies /api to :8080)
 	cd frontend && npm run dev
 
-dev-backend: ## Start Go backend with default secrets (club/admin)
+dev-backend: ## Start Go backend with default club secret (club)
 	go run ./cmd/bookclub
 
 clean: ## Remove build artifacts

@@ -6,7 +6,7 @@ A self-hosted book club voting app. Members nominate books and vote using [quadr
 - Quadratic voting lets members express how strongly they feel about each book
 - Optional book backlog for collecting suggestions
 - Simple deployment via Docker with a single volume mount
-- Access controlled via secret URLs, with optional PINs
+- Access via a secret club URL; every member logs in, optionally with a password
 
 See [docs/design.md](docs/design.md) for the full design document.
 
@@ -18,7 +18,7 @@ See [docs/design.md](docs/design.md) for the full design document.
 
    ```bash
    cp .env.example .env
-   # edit .env — at minimum set BOOKCLUB_CLUB_SECRET and BOOKCLUB_ADMIN_SECRET
+   # edit .env — at minimum set BOOKCLUB_CLUB_SECRET
    ```
 
 2. Start the service:
@@ -30,7 +30,26 @@ See [docs/design.md](docs/design.md) for the full design document.
 The app is now running at `http://localhost:8080`. The database is persisted in a Docker volume.
 
 - **Member UI:** `http://localhost:8080/{BOOKCLUB_CLUB_SECRET}/`
-- **Admin UI:** `http://localhost:8080/{BOOKCLUB_CLUB_SECRET}/admin/{BOOKCLUB_ADMIN_SECRET}/`
+- **Admin UI:** `http://localhost:8080/{BOOKCLUB_CLUB_SECRET}/admin/` (admins only)
+
+### First admin
+
+On first start the server logs a one-time link to create the first admin:
+
+```
+no admin exists. Open this link to create the first admin: http://localhost:8080/{club}/setup/{token}
+```
+
+Open it, choose a name and a password. Admins can make other participants admins in the admin UI. An admin must have a password or an email address.
+
+### Lost password
+
+```bash
+bookclub reset-login --name Alice              # Docker: docker compose exec bookclub bookclub reset-login --name Alice
+bookclub reset-login --name Alice --make-admin # also make Alice an admin
+```
+
+This clears the password and sessions of the participant and prints a one-time link (valid 1 hour) to set a new password. Use it also when email was turned off and someone could log in only by email.
 
 ### Pre-built binary
 
@@ -42,7 +61,7 @@ curl -L https://github.com/omarkohl/bookclub/releases/latest/download/bookclub-l
 chmod +x bookclub
 
 # Run
-BOOKCLUB_CLUB_SECRET=mysecret BOOKCLUB_ADMIN_SECRET=myadmin ./bookclub
+BOOKCLUB_CLUB_SECRET=mysecret ./bookclub
 ```
 
 ### From source
@@ -64,10 +83,27 @@ All configuration is via environment variables (see `.env.example`):
 |---|---|---|
 | `BOOKCLUB_PORT` | `8080` | HTTP port |
 | `BOOKCLUB_CLUB_SECRET` | `club` | URL segment for member access |
-| `BOOKCLUB_ADMIN_SECRET` | `admin` | URL segment for admin access |
+| `BOOKCLUB_BASE_URL` | `http://localhost:{PORT}` | Public URL, used in printed links |
 | `BOOKCLUB_DB_PATH` | `bookclub.db` | SQLite database path |
+| `TZ` | `UTC` | Default club time zone for deadlines (admins can change it), e.g. `Europe/Berlin` |
 
-The secrets form the URLs — pick something unguessable. There is no login page; access is granted by knowing the URL.
+### Email (optional)
+
+Set `BOOKCLUB_SMTP_HOST` to turn on email. Then `BOOKCLUB_BASE_URL` and `BOOKCLUB_SMTP_FROM` are required. Without `BOOKCLUB_SMTP_HOST` all email features are hidden.
+
+| Variable | Default | Description |
+|---|---|---|
+| `BOOKCLUB_SMTP_HOST` | — | SMTP server; turns email on |
+| `BOOKCLUB_SMTP_PORT` | `587` | SMTP port |
+| `BOOKCLUB_SMTP_USER` / `BOOKCLUB_SMTP_PASSWORD` | — | Login (optional) |
+| `BOOKCLUB_SMTP_FROM` | — | Sender, e.g. `Book Club <club@example.com>` |
+| `BOOKCLUB_SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit, port 465) or `none` |
+
+Use **Send test email** in the admin UI to check the settings.
+
+With email on, members can add an email address in **Account** and then log in with a link sent by email. If they open the link on another device (e.g. their phone), it shows a code to enter on the device where they started. Email addresses are visible only to their owner and to admins.
+
+The club secret forms the URL — pick something unguessable. Members select their name to log in; members with a password must also enter it, and members with an email address log in with a link (or their password). The admin can require a password for everyone.
 
 ## Development
 
