@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/model"
 	"github.com/omar/bookclub/internal/store"
 )
@@ -35,19 +37,91 @@ func parseIDFromPath(path, prefix string) (int, bool) {
 	return id, true
 }
 
+const nominationsClosed = "nominations are closed in this phase"
+
+// requirePhase returns the settings if the club is in one of the allowed
+// phases. Otherwise it writes 409 with msg and returns ok=false.
+func requirePhase(w http.ResponseWriter, ss *store.SettingsStore, msg string, allowed ...string) (*model.Settings, bool) {
+	settings, err := ss.Get()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to get settings")
+		return nil, false
+	}
+	for _, p := range allowed {
+		if settings.Phase == p {
+			return settings, true
+		}
+	}
+	writeError(w, http.StatusConflict, msg)
+	return nil, false
+}
+
 // Static holds the embedded frontend assets.
 //
 //go:embed all:frontend
 var Static embed.FS
 
+// Config configures the HTTP handler.
+type Config struct {
+	ClubSecret string
+	Version    string
+	BuildDate  string
+	// BcryptCost for password hashes; 0 means DefaultBcryptCost.
+	BcryptCost int
+	// Mailer sends email; nil disables all email features.
+	Mailer mail.Sender
+	// BaseURL is the public URL of the app (no trailing slash), used in email links.
+	BaseURL string
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+	// DefaultTimezone is the club time zone until an admin sets one; "" means UTC.
+	DefaultTimezone string
+}
+
 // New creates the root HTTP handler with API routes and SPA serving.
-func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Handler {
+func New(db *sql.DB, cfg Config) http.Handler {
+	clubSecret, version, buildDate := cfg.ClubSecret, cfg.Version, cfg.BuildDate
+	if cfg.BcryptCost == 0 {
+		cfg.BcryptCost = DefaultBcryptCost
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.DefaultTimezone == "" {
+		cfg.DefaultTimezone = "UTC"
+	}
+	// present fills the computed settings fields for a response.
+	present := func(s *model.Settings) *model.Settings {
+		s.EmailEnabled = cfg.Mailer != nil
+		if s.Timezone == "" {
+			s.Timezone = cfg.DefaultTimezone
+		}
+		inClubTime(s)
+		return s
+	}
 	mux := http.NewServeMux()
+	// Admin routes live on their own mux behind requireAdmin.
+	adminMux := http.NewServeMux()
 
 	ps := store.NewParticipantStore(db)
 	ss := store.NewSettingsStore(db)
 	bs := store.NewBookStore(db)
 	vs := store.NewVoteStore(db)
+	sess := store.NewSessionStore(db)
+	a := &auth{
+		ps:    ps,
+		ss:    ss,
+		sess:  sess,
+		setup: store.NewSetupTokenStore(db),
+		lim:   newLimiter(),
+		cost:  cfg.BcryptCost,
+
+		conf:    store.NewEmailConfirmationStore(db),
+		lr:      store.NewLoginRequestStore(db),
+		mailer:  cfg.Mailer,
+		baseURL: strings.TrimSuffix(cfg.BaseURL, "/"),
+		club:    clubSecret,
+	}
 
 	// Public version endpoint.
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +133,11 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 
 	// API routes.
 	apiPrefix := "/api/" + clubSecret + "/"
-	adminPrefix := apiPrefix + "admin/" + adminSecret + "/"
+	adminPrefix := apiPrefix + "admin/"
+	mux.Handle(adminPrefix, a.requireAdmin(adminMux))
+
+	a.register(mux, adminMux, apiPrefix, adminPrefix)
+	registerEmailRoutes(adminMux, adminPrefix, cfg.Mailer)
 
 	mux.HandleFunc(apiPrefix+"health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -80,11 +158,11 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		if participants == nil {
 			participants = []model.Participant{}
 		}
-		writeJSON(w, http.StatusOK, participants)
+		writeJSON(w, http.StatusOK, a.publicList(participants))
 	})
 
 	// Admin API: CRUD participants.
-	mux.HandleFunc(adminPrefix+"participants", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"participants", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			participants, err := ps.List()
@@ -95,7 +173,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			if participants == nil {
 				participants = []model.Participant{}
 			}
-			writeJSON(w, http.StatusOK, participants)
+			writeJSON(w, http.StatusOK, a.adminList(participants))
 		case http.MethodPost:
 			var req struct {
 				Name string `json:"name"`
@@ -128,7 +206,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		}
 	})
 
-	mux.HandleFunc(adminPrefix+"participants/", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"participants/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -136,6 +214,9 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		id, ok := parseIDFromPath(r.URL.Path, adminPrefix+"participants/")
 		if !ok {
 			writeError(w, http.StatusBadRequest, "invalid participant ID")
+			return
+		}
+		if p, err := ps.GetByID(id); err == nil && p.IsAdmin && !a.otherAdminExists(w) {
 			return
 		}
 		err := ps.Delete(id)
@@ -151,7 +232,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: settings.
-	mux.HandleFunc(adminPrefix+"settings", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"settings", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			s, err := ss.Get()
@@ -159,15 +240,11 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				writeError(w, http.StatusInternalServerError, "failed to get settings")
 				return
 			}
-			writeJSON(w, http.StatusOK, s)
+			writeJSON(w, http.StatusOK, present(s))
 		case http.MethodPut:
 			var req model.Settings
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			if req.VotingState != "open" && req.VotingState != "revealed" {
-				writeError(w, http.StatusBadRequest, "voting_state must be 'open' or 'revealed'")
 				return
 			}
 			if req.CreditBudget < 1 {
@@ -192,7 +269,12 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 					return
 				}
 			}
-			s, _ := ss.Get()
+			s, err := ss.Get()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to get settings")
+				return
+			}
+			present(s)
 			writeJSON(w, http.StatusOK, struct {
 				model.Settings
 				AffectedUsers int `json:"affected_users"`
@@ -202,8 +284,11 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		}
 	})
 
+	registerScheduleRoutes(adminMux, adminPrefix, ss, present, cfg.Now)
+	registerNotificationRoutes(mux, apiPrefix, sess, store.NewNotificationStore(db))
+
 	// Admin API: preview credit budget change.
-	mux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -236,7 +321,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// User API: books (nominated).
-	mux.HandleFunc(apiPrefix+"books", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(apiPrefix+"books", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
 		switch r.Method {
 		case http.MethodGet:
 			books, err := bs.ListNominated()
@@ -249,21 +334,14 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			}
 			writeJSON(w, http.StatusOK, books)
 		case http.MethodPost:
-			settings, err := ss.Get()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to get settings")
-				return
-			}
-			if settings.VotingState == "revealed" {
-				writeError(w, http.StatusConflict, "nominations are closed while votes are revealed")
+			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
 			var req struct {
-				Title         string `json:"title"`
-				Authors       string `json:"authors"`
-				Description   string `json:"description"`
-				Link          string `json:"link"`
-				ParticipantID int    `json:"participant_id"`
+				Title       string `json:"title"`
+				Authors     string `json:"authors"`
+				Description string `json:"description"`
+				Link        string `json:"link"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -279,12 +357,8 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				writeError(w, http.StatusBadRequest, "authors is required")
 				return
 			}
-			if req.ParticipantID == 0 {
-				writeError(w, http.StatusBadRequest, "participant_id is required")
-				return
-			}
 			// If user already has a nomination, move it to backlog first
-			existing, err := bs.GetNominationByParticipant(req.ParticipantID)
+			existing, err := bs.GetNominationByParticipant(pid)
 			if err == nil && existing != nil {
 				if err := bs.MoveToBacklog(existing.ID); err != nil {
 					writeError(w, http.StatusInternalServerError, "failed to move old nomination to backlog")
@@ -296,7 +370,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				Authors:     req.Authors,
 				Description: req.Description,
 				Link:        req.Link,
-				NominatedBy: &req.ParticipantID,
+				NominatedBy: &pid,
 				Status:      "nominated",
 			})
 			if err != nil {
@@ -307,38 +381,31 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
-	})
+	}))
 
 	// User API: book detail, edit, delete, move-to-backlog.
-	mux.HandleFunc(apiPrefix+"books/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(apiPrefix+"books/", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
 		// Handle /books/nominate-from-backlog specially
 		if strings.HasSuffix(r.URL.Path, "/nominate-from-backlog") {
 			if r.Method != http.MethodPost {
 				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}
-			settings, err := ss.Get()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to get settings")
-				return
-			}
-			if settings.VotingState == "revealed" {
-				writeError(w, http.StatusConflict, "nominations are closed while votes are revealed")
+			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
 			var req struct {
-				BookID        int `json:"book_id"`
-				ParticipantID int `json:"participant_id"`
+				BookID int `json:"book_id"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
 				return
 			}
-			if req.BookID == 0 || req.ParticipantID == 0 {
-				writeError(w, http.StatusBadRequest, "book_id and participant_id are required")
+			if req.BookID == 0 {
+				writeError(w, http.StatusBadRequest, "book_id is required")
 				return
 			}
-			book, err := bs.NominateFromBacklog(req.BookID, req.ParticipantID)
+			book, err := bs.NominateFromBacklog(req.BookID, pid)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					writeError(w, http.StatusNotFound, "book not found in backlog")
@@ -363,17 +430,6 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}
-			var req struct {
-				ParticipantID int `json:"participant_id"`
-			}
-			if err := decodeJSON(r, &req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			if req.ParticipantID == 0 {
-				writeError(w, http.StatusBadRequest, "participant_id is required")
-				return
-			}
 			book, err := bs.GetByID(id)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
@@ -383,8 +439,11 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				writeError(w, http.StatusInternalServerError, "failed to get book")
 				return
 			}
-			if book.NominatedBy == nil || *book.NominatedBy != req.ParticipantID {
+			if book.NominatedBy == nil || *book.NominatedBy != pid {
 				writeError(w, http.StatusForbidden, "only the nominator can move their nomination to backlog")
+				return
+			}
+			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
 			if err := bs.MoveToBacklog(id); err != nil {
@@ -410,11 +469,10 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			writeJSON(w, http.StatusOK, book)
 		case http.MethodPut:
 			var req struct {
-				Title         string `json:"title"`
-				Authors       string `json:"authors"`
-				Description   string `json:"description"`
-				Link          string `json:"link"`
-				ParticipantID int    `json:"participant_id"`
+				Title       string `json:"title"`
+				Authors     string `json:"authors"`
+				Description string `json:"description"`
+				Link        string `json:"link"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -440,7 +498,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				writeError(w, http.StatusInternalServerError, "failed to get book")
 				return
 			}
-			if book.Status == "nominated" && (book.NominatedBy == nil || *book.NominatedBy != req.ParticipantID) {
+			if book.Status == "nominated" && (book.NominatedBy == nil || *book.NominatedBy != pid) {
 				writeError(w, http.StatusForbidden, "only the nominator can edit their nomination")
 				return
 			}
@@ -466,13 +524,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 				return
 			}
 			if book.Status == "nominated" {
-				settings, err := ss.Get()
-				if err != nil {
-					writeError(w, http.StatusInternalServerError, "failed to get settings")
-					return
-				}
-				if settings.VotingState == "revealed" {
-					writeError(w, http.StatusConflict, "cannot delete nominations while votes are revealed")
+				if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 					return
 				}
 			}
@@ -484,10 +536,10 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
-	})
+	}))
 
 	// User API: backlog.
-	mux.HandleFunc(apiPrefix+"backlog", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(apiPrefix+"backlog", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
 		switch r.Method {
 		case http.MethodGet:
 			books, err := bs.ListBacklog()
@@ -500,45 +552,19 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			}
 			writeJSON(w, http.StatusOK, books)
 		case http.MethodPost:
-			var req struct {
-				Title       string `json:"title"`
-				Authors     string `json:"authors"`
-				Description string `json:"description"`
-				Link        string `json:"link"`
-			}
-			if err := decodeJSON(r, &req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			req.Title = strings.TrimSpace(req.Title)
-			req.Authors = strings.TrimSpace(req.Authors)
-			if req.Title == "" {
-				writeError(w, http.StatusBadRequest, "title is required")
-				return
-			}
-			if req.Authors == "" {
-				writeError(w, http.StatusBadRequest, "authors is required")
-				return
-			}
-			book, err := bs.Create(&model.Book{
-				Title:       req.Title,
-				Authors:     req.Authors,
-				Description: req.Description,
-				Link:        req.Link,
-				Status:      "backlog",
-			})
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to add to backlog")
-				return
-			}
-			writeJSON(w, http.StatusCreated, book)
+			addToBacklog(w, r, bs)
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+	}))
+
+	// Admin API: add a book to the backlog.
+	adminMux.HandleFunc("POST "+adminPrefix+"backlog", func(w http.ResponseWriter, r *http.Request) {
+		addToBacklog(w, r, bs)
 	})
 
 	// User API: settings (read-only).
-	mux.HandleFunc(apiPrefix+"settings", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(apiPrefix+"settings", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -548,26 +574,13 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			writeError(w, http.StatusInternalServerError, "failed to get settings")
 			return
 		}
-		writeJSON(w, http.StatusOK, s)
-	})
+		writeJSON(w, http.StatusOK, present(s))
+	}))
 
 	// User API: votes.
-	mux.HandleFunc(apiPrefix+"votes", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(apiPrefix+"votes", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
 		switch r.Method {
 		case http.MethodGet:
-			pidStr := r.URL.Query().Get("participant_id")
-			if pidStr == "" {
-				writeError(w, http.StatusBadRequest, "participant_id query param is required")
-				return
-			}
-			pid := 0
-			for _, c := range pidStr {
-				if c < '0' || c > '9' {
-					writeError(w, http.StatusBadRequest, "invalid participant_id")
-					return
-				}
-				pid = pid*10 + int(c-'0')
-			}
 			votes, err := vs.GetByParticipant(pid)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to get votes")
@@ -578,25 +591,15 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			}
 			writeJSON(w, http.StatusOK, votes)
 		case http.MethodPost:
-			settings, err := ss.Get()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to get settings")
-				return
-			}
-			if settings.VotingState != "open" {
-				writeError(w, http.StatusConflict, "voting is not open")
+			settings, ok := requirePhase(w, ss, "voting is closed while results are revealed", model.PhaseNominating, model.PhaseVoting)
+			if !ok {
 				return
 			}
 			var req struct {
-				ParticipantID int          `json:"participant_id"`
-				Votes         []model.Vote `json:"votes"`
+				Votes []model.Vote `json:"votes"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			if req.ParticipantID == 0 {
-				writeError(w, http.StatusBadRequest, "participant_id is required")
 				return
 			}
 			// Validate credits are non-negative and total within budget
@@ -627,11 +630,11 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 					return
 				}
 			}
-			if err := vs.Set(req.ParticipantID, req.Votes); err != nil {
+			if err := vs.Set(pid, req.Votes); err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to save votes")
 				return
 			}
-			votes, _ := vs.GetByParticipant(req.ParticipantID)
+			votes, _ := vs.GetByParticipant(pid)
 			if votes == nil {
 				votes = []model.Vote{}
 			}
@@ -639,10 +642,10 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
-	})
+	}))
 
 	// User API: scores (only when revealed).
-	mux.HandleFunc(apiPrefix+"scores", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(apiPrefix+"scores", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -652,7 +655,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			writeError(w, http.StatusInternalServerError, "failed to get settings")
 			return
 		}
-		if settings.VotingState != "revealed" {
+		if settings.Phase != model.PhaseRevealed {
 			writeError(w, http.StatusConflict, "scores are only available when votes are revealed")
 			return
 		}
@@ -665,10 +668,10 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 			scores = []model.BookScore{}
 		}
 		writeJSON(w, http.StatusOK, scores)
-	})
+	}))
 
 	// Admin API: participant stats (credits used, nomination status).
-	mux.HandleFunc(adminPrefix+"participant-stats", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"participant-stats", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -707,7 +710,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: books (all).
-	mux.HandleFunc(adminPrefix+"books", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"books", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			books, err := bs.ListAll()
@@ -725,7 +728,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: book operations (delete, move-to-backlog, nominate-for-user).
-	mux.HandleFunc(adminPrefix+"books/", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"books/", func(w http.ResponseWriter, r *http.Request) {
 		// Handle /books/nominate-for-user
 		if strings.HasSuffix(r.URL.Path, "/nominate-for-user") {
 			if r.Method != http.MethodPost {
@@ -896,6 +899,42 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	return mux
+}
+
+// addToBacklog creates a backlog book from the JSON request body.
+func addToBacklog(w http.ResponseWriter, r *http.Request, bs *store.BookStore) {
+	var req struct {
+		Title       string `json:"title"`
+		Authors     string `json:"authors"`
+		Description string `json:"description"`
+		Link        string `json:"link"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	req.Authors = strings.TrimSpace(req.Authors)
+	if req.Title == "" {
+		writeError(w, http.StatusBadRequest, "title is required")
+		return
+	}
+	if req.Authors == "" {
+		writeError(w, http.StatusBadRequest, "authors is required")
+		return
+	}
+	book, err := bs.Create(&model.Book{
+		Title:       req.Title,
+		Authors:     req.Authors,
+		Description: req.Description,
+		Link:        req.Link,
+		Status:      "backlog",
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to add to backlog")
+		return
+	}
+	writeJSON(w, http.StatusCreated, book)
 }
 
 // serveStaticFile tries to read and serve a file from the given FS.
