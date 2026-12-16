@@ -84,19 +84,19 @@ test.afterAll(() => {
 });
 
 test.describe("Phase 4: Voting State & Results", () => {
-  test("admin toggles voting state and user sees results", async ({
+  test("admin reveals results and user sees them", async ({
     page,
     browser,
   }) => {
     // Admin reveals results
     const adminPage = await openAdminPage(browser, server);
     await expect(
-      adminPage.getByRole("button", { name: "Reveal Results" }),
-    ).toBeVisible();
-    await adminPage.getByRole("button", { name: "Reveal Results" }).click();
+      adminPage.getByRole("button", { name: "Nominating" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await adminPage.getByRole("button", { name: "Revealed" }).click();
     await expect(
-      adminPage.getByRole("button", { name: "Reopen Voting" }),
-    ).toBeVisible();
+      adminPage.getByRole("button", { name: "Revealed" }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     // User sees scores (not vote inputs)
     await page.goto(server.clubUrl);
@@ -145,16 +145,16 @@ test.describe("Phase 4: Voting State & Results", () => {
     expect(res.status).toBe(409);
   });
 
-  test("admin reopens voting and user can vote again", async ({
+  test("admin starts a new round and user can vote again", async ({
     page,
     browser,
   }) => {
     // Admin reopens
     const adminPage = await openAdminPage(browser, server);
-    await adminPage.getByRole("button", { name: "Reopen Voting" }).click();
+    await adminPage.getByRole("button", { name: "Nominating" }).click();
     await expect(
-      adminPage.getByRole("button", { name: "Reveal Results" }),
-    ).toBeVisible();
+      adminPage.getByRole("button", { name: "Nominating" }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     // User can now see vote inputs
     await page.goto(server.clubUrl);

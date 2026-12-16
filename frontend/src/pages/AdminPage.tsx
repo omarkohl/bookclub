@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Participant, Book, Settings, ParticipantStat } from "../types";
+import type {
+  Participant,
+  Book,
+  Settings,
+  ParticipantStat,
+  Phase,
+} from "../types";
+import { PHASES } from "../phases";
 import { BookCard } from "../components/BookCard";
 import { BookEditForm } from "../components/BookEditForm";
 import {
@@ -43,17 +50,14 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
-  const toggleVotingMutation = useMutation({
-    mutationFn: async (newState: string) => {
-      const res = await fetch(`${apiBase}/settings`, {
+  const setPhaseMutation = useMutation({
+    mutationFn: async (phase: Phase) => {
+      const res = await fetch(`${apiBase}/phase`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...settings,
-          voting_state: newState,
-        }),
+        body: JSON.stringify({ phase }),
       });
-      if (!res.ok) throw new Error("Failed to update settings");
+      if (!res.ok) throw new Error("Failed to change the phase");
       return res.json();
     },
     onSuccess: () => {
@@ -426,30 +430,31 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
       {settings && (
         <section className="mt-8">
-          <h2 className="text-lg font-semibold">Voting</h2>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="text-sm text-stone-500">
-              Status:{" "}
-              <span className="font-medium text-stone-900">
-                {settings.voting_state === "open"
-                  ? "Voting Open"
-                  : "Results Revealed"}
-              </span>
-            </span>
-            <button
-              onClick={() =>
-                toggleVotingMutation.mutate(
-                  settings.voting_state === "open" ? "revealed" : "open",
-                )
-              }
-              disabled={toggleVotingMutation.isPending}
-              className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
-            >
-              {settings.voting_state === "open"
-                ? "Reveal Results"
-                : "Reopen Voting"}
-            </button>
+          <h2 className="text-lg font-semibold">Phase</h2>
+          <div
+            role="group"
+            aria-label="Phase"
+            className="mt-3 inline-flex rounded-lg border border-stone-300 bg-white p-0.5"
+          >
+            {PHASES.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setPhaseMutation.mutate(p.value)}
+                disabled={setPhaseMutation.isPending}
+                aria-pressed={settings.phase === p.value}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-stone-400 disabled:opacity-50 ${
+                  settings.phase === p.value
+                    ? "bg-stone-900 text-white"
+                    : "text-stone-600 hover:bg-stone-100"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
+          <p className="mt-2 text-xs text-stone-500">
+            {PHASES.find((p) => p.value === settings.phase)?.help}
+          </p>
 
           <div className="mt-4">
             <label className="text-sm text-stone-500">

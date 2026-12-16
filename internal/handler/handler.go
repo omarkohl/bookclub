@@ -36,6 +36,25 @@ func parseIDFromPath(path, prefix string) (int, bool) {
 	return id, true
 }
 
+const nominationsClosed = "nominations are closed in this phase"
+
+// requirePhase returns the settings if the club is in one of the allowed
+// phases. Otherwise it writes 409 with msg and returns ok=false.
+func requirePhase(w http.ResponseWriter, ss *store.SettingsStore, msg string, allowed ...string) (*model.Settings, bool) {
+	settings, err := ss.Get()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to get settings")
+		return nil, false
+	}
+	for _, p := range allowed {
+		if settings.Phase == p {
+			return settings, true
+		}
+	}
+	writeError(w, http.StatusConflict, msg)
+	return nil, false
+}
+
 // Static holds the embedded frontend assets.
 //
 //go:embed all:frontend
@@ -209,10 +228,6 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusBadRequest, "invalid JSON")
 				return
 			}
-			if req.VotingState != "open" && req.VotingState != "revealed" {
-				writeError(w, http.StatusBadRequest, "voting_state must be 'open' or 'revealed'")
-				return
-			}
 			if req.CreditBudget < 1 {
 				writeError(w, http.StatusBadRequest, "credit_budget must be positive")
 				return
@@ -244,6 +259,32 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+	})
+
+	// Admin API: change the phase (any direction).
+	adminMux.HandleFunc("PUT "+adminPrefix+"phase", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Phase string `json:"phase"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		if !model.ValidPhase(req.Phase) {
+			writeError(w, http.StatusBadRequest, "phase must be nominating, voting or revealed")
+			return
+		}
+		if _, err := ss.SetPhase(req.Phase); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to set phase")
+			return
+		}
+		s, err := ss.Get()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to get settings")
+			return
+		}
+		s.EmailEnabled = cfg.Mailer != nil
+		writeJSON(w, http.StatusOK, s)
 	})
 
 	// Admin API: preview credit budget change.
@@ -293,13 +334,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			}
 			writeJSON(w, http.StatusOK, books)
 		case http.MethodPost:
-			settings, err := ss.Get()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to get settings")
-				return
-			}
-			if settings.VotingState == "revealed" {
-				writeError(w, http.StatusConflict, "nominations are closed while votes are revealed")
+			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
 			var req struct {
@@ -356,13 +391,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 				return
 			}
-			settings, err := ss.Get()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to get settings")
-				return
-			}
-			if settings.VotingState == "revealed" {
-				writeError(w, http.StatusConflict, "nominations are closed while votes are revealed")
+			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
 			var req struct {
@@ -412,6 +441,9 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			}
 			if book.NominatedBy == nil || *book.NominatedBy != pid {
 				writeError(w, http.StatusForbidden, "only the nominator can move their nomination to backlog")
+				return
+			}
+			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
 			if err := bs.MoveToBacklog(id); err != nil {
@@ -492,13 +524,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				return
 			}
 			if book.Status == "nominated" {
-				settings, err := ss.Get()
-				if err != nil {
-					writeError(w, http.StatusInternalServerError, "failed to get settings")
-					return
-				}
-				if settings.VotingState == "revealed" {
-					writeError(w, http.StatusConflict, "cannot delete nominations while votes are revealed")
+				if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 					return
 				}
 			}
@@ -566,13 +592,8 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			}
 			writeJSON(w, http.StatusOK, votes)
 		case http.MethodPost:
-			settings, err := ss.Get()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to get settings")
-				return
-			}
-			if settings.VotingState != "open" {
-				writeError(w, http.StatusConflict, "voting is not open")
+			settings, ok := requirePhase(w, ss, "voting is closed while results are revealed", model.PhaseNominating, model.PhaseVoting)
+			if !ok {
 				return
 			}
 			var req struct {
@@ -635,7 +656,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			writeError(w, http.StatusInternalServerError, "failed to get settings")
 			return
 		}
-		if settings.VotingState != "revealed" {
+		if settings.Phase != model.PhaseRevealed {
 			writeError(w, http.StatusConflict, "scores are only available when votes are revealed")
 			return
 		}

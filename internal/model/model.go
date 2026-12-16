@@ -3,11 +3,27 @@ package model
 import "time"
 
 type Settings struct {
-	CreditBudget       int    `json:"credit_budget"`
-	VotingState        string `json:"voting_state"`
-	RequireLoginMethod bool   `json:"require_login_method"`
+	CreditBudget int `json:"credit_budget"`
+	// Phase is nominating, voting or revealed. Change it with SetPhase only.
+	Phase string `json:"phase"`
+	// PhaseChangeID identifies the current phase change (read only).
+	PhaseChangeID      int  `json:"phase_change_id"`
+	RequireLoginMethod bool `json:"require_login_method"`
 	// EmailEnabled is not stored: it is true when SMTP is configured.
 	EmailEnabled bool `json:"email_enabled"`
+}
+
+// Phases of a round. Nominating: nominate and vote. Voting: vote only,
+// nominations are frozen. Revealed: results are visible, no changes.
+const (
+	PhaseNominating = "nominating"
+	PhaseVoting     = "voting"
+	PhaseRevealed   = "revealed"
+)
+
+// ValidPhase reports whether p is a known phase.
+func ValidPhase(p string) bool {
+	return p == PhaseNominating || p == PhaseVoting || p == PhaseRevealed
 }
 
 type Participant struct {
