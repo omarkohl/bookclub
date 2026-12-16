@@ -36,7 +36,7 @@ Everything else (participants, credit budget, voting state) is configured throug
 
 ### First-Time Setup
 
-On first launch the database is empty. The admin navigates to the admin URL and adds participants before the club is usable. If PINs are enabled, the admin must set their own admin PIN and an initial PIN for each participant they create. Users can change their PINs afterward.
+On first launch the database is empty. The admin navigates to the admin URL and adds participants before the club is usable.
 
 ## Security Model
 
@@ -47,28 +47,21 @@ Access is controlled via secret URL path segments:
 
 The admin is a regular participant — they nominate and vote like anyone else. Admin privileges come from knowing the admin URL, not from a separate account.
 
-Optional PINs per user and for the admin can be enabled. Disabled by default.
+### Sessions
 
-### PIN Authentication
+Every participant logs in and gets a server-side session. The server never trusts a `participant_id` sent by the client; identity comes from the session.
 
-When PINs are enabled, all participants must have a PIN set, and the admin must have an admin PIN. Users must enter their PIN after selecting their name.
-
-- PINs are hashed with bcrypt (cost 12) before storage. Plaintext PINs are never persisted.
-- On successful PIN entry, the server issues a session cookie (`HttpOnly`, `SameSite=Strict`). The `Secure` flag is set dynamically based on the request (check `r.TLS` or `X-Forwarded-Proto` header), so it works automatically in both local dev (HTTP) and production (HTTPS behind a reverse proxy).
-- Sessions are stored server-side in a `sessions` table with an expiry (e.g., 7 days). Expired sessions are cleaned up periodically.
-- Brute-force protection: after 5 failed attempts for a given participant, enforce a 1-minute lockout. Track attempts in memory (not persisted — resets on restart, which is acceptable).
-
-### Identity Without PINs
-
-When PINs are disabled (the default), the server has no way to verify user identity. The client sends a `participant_id` with each API request and the server trusts it as-is. There is no auth middleware in this path. This is acceptable for a small trusted group.
+- Login: `POST /api/{club}/login` with `{ "participant_id": N }`. Logout: `POST /logout` (this device) and `POST /logout-all` (all devices). `GET /me` returns the logged-in participant or 401.
+- Cookie `bookclub_session`: `HttpOnly`, `SameSite=Lax`, `Path=/`, 30 days. `Secure` is set when the request came over HTTPS (`r.TLS` or `X-Forwarded-Proto`). Lax, not Strict, so that links from email clients carry the cookie.
+- Sessions are stored as SHA-256 hashes of the token. Use extends the expiry (sliding, at most one write per hour). Expired sessions are removed hourly.
+- All user endpoints except `participants`, `login`, `logout` and `health` require a session.
 
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.
-- Anyone with the club URL can impersonate any participant by selecting their name (unless PINs are enabled).
+- Anyone with the club URL can log in as any participant by selecting their name.
 - The admin URL contains the club secret, so anyone who sees it also has user access.
 - The admin can peek at results by toggling to "revealed" and back — this is by design for a small trusted group.
-- For higher security, enable PINs.
 
 ## Data Model (SQLite)
 
@@ -106,11 +99,11 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `credits` (integer, CHECK: > 0) — credits assigned by this user to this book; row is deleted when credits reach 0
 - Primary key on `(participant_id, book_id)`
 
-**sessions** (only used when PINs are enabled)
-- `token` (text, PK)
-- `participant_id` (FK → participants, nullable, ON DELETE CASCADE)
-- `is_admin` (boolean, default: false)
-- `expires_at` (timestamp)
+**sessions**
+- `token_hash` (text, PK) — SHA-256 of the cookie token
+- `participant_id` (FK → participants, ON DELETE CASCADE)
+- `created_at` (timestamp)
+- `last_used_at`, `expires_at` (integer, Unix seconds)
 
 ## Two States
 
@@ -135,7 +128,7 @@ Each user gets a configurable credit budget (default: 100). Users distribute int
 
 ## User Flow
 
-1. Open club URL → select who you are (persisted in local storage, easy to switch).
+1. Open club URL → select who you are (creates a session; log out to switch).
 2. If no active nomination → prompted to nominate (can skip).
 3. Nominate: enter a new book or choose one from the backlog. One active nomination per user.
 4. Vote: distribute credits across all nominated books.
