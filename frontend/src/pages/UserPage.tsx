@@ -23,6 +23,8 @@ import { AccountPanel } from "../components/AccountPanel";
 import { EmailLogin } from "../components/EmailLogin";
 import { PHASES, formatDeadline } from "../phases";
 import { BACKLOG_PAGE_SIZE, orderBacklog } from "../backlog";
+import { Help } from "../components/Help";
+import { HELP } from "../help";
 import type { Phase } from "../types";
 
 /** What members can do in each phase, shown above the lists. */
@@ -331,6 +333,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             {PHASES.find((p) => p.value === phase)?.label} phase.
           </span>{" "}
           {PHASE_HINTS[phase]}
+          <Help {...HELP.phases} />
           {settings.nominating_deadline && phase === "nominating" && (
             <span className="mt-1 block">
               Nominating ends{" "}
@@ -500,7 +503,9 @@ function NominationSection({
 
   return (
     <section className="mt-8">
-      <h2 className="text-lg font-semibold">Your Nomination</h2>
+      <h2 className="text-lg font-semibold">
+        Your Nomination <Help {...HELP.nominations} />
+      </h2>
       {myNomination ? (
         editing ? (
           <div className="mt-3 rounded-lg border border-stone-200 bg-white p-4">
@@ -796,7 +801,9 @@ function BacklogSection({
   return (
     <section className="mt-8">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Backlog</h2>
+        <h2 className="text-lg font-semibold">
+          Backlog <Help {...HELP.backlog} />
+        </h2>
         <button
           onClick={() => setShowAdd(!showAdd)}
           className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
@@ -1108,7 +1115,7 @@ function VotingSection({
     <section className="mt-8">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">
-          {isRevealed ? "Results" : "Vote"}
+          {isRevealed ? "Results" : "Vote"} <Help {...HELP.voting} />
         </h2>
         {!isRevealed && (
           <div className="flex items-center gap-3 text-sm">

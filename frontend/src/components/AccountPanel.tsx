@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api";
 import type { Participant } from "../types";
 import { NotificationSettings } from "./NotificationSettings";
+import { Help } from "./Help";
+import { HELP } from "../help";
 
 const inputClass =
   "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2";
@@ -86,7 +88,9 @@ export function AccountPanel({
 
   return (
     <section className="mt-4 rounded-lg border border-stone-200 bg-white p-4">
-      <h2 className="font-semibold">Account</h2>
+      <h2 className="font-semibold">
+        Account <Help {...HELP.login} />
+      </h2>
       <p className="mt-1 text-sm text-stone-500">
         {me.has_password
           ? "Your account has a password."
