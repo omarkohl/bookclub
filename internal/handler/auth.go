@@ -74,10 +74,16 @@ func requireUser(sess *store.SessionStore, h userHandler) http.HandlerFunc {
 	}
 }
 
-func registerAuthRoutes(mux *http.ServeMux, apiPrefix string, ps *store.ParticipantStore, sess *store.SessionStore) {
+func registerAuthRoutes(mux *http.ServeMux, apiPrefix string, ps *store.ParticipantStore, ss *store.SettingsStore, sess *store.SessionStore, lim *limiter) {
+	// Login. The answer tells the client what else it must send:
+	//   password_required — the participant has a password
+	//   setup_required    — login methods are required and the participant has none;
+	//                       send new_password to set one and log in.
 	mux.HandleFunc("POST "+apiPrefix+"login", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			ParticipantID int `json:"participant_id"`
+			ParticipantID int    `json:"participant_id"`
+			Password      string `json:"password"`
+			NewPassword   string `json:"new_password"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -91,6 +97,53 @@ func registerAuthRoutes(mux *http.ServeMux, apiPrefix string, ps *store.Particip
 			}
 			writeError(w, http.StatusInternalServerError, "failed to get participant")
 			return
+		}
+		hash, err := ps.PasswordHash(p.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to get participant")
+			return
+		}
+		switch {
+		case hash != "":
+			if req.Password == "" {
+				writeError(w, http.StatusUnauthorized, "password_required")
+				return
+			}
+			ok, err := lim.check(p.ID, hash, req.Password)
+			if errors.Is(err, errLockedOut) {
+				writeLockedOut(w)
+				return
+			}
+			if !ok {
+				writeError(w, http.StatusUnauthorized, "invalid_password")
+				return
+			}
+		default:
+			settings, err := ss.Get()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to get settings")
+				return
+			}
+			if settings.RequireLoginMethod {
+				if req.NewPassword == "" {
+					writeError(w, http.StatusUnauthorized, "setup_required")
+					return
+				}
+				if msg := validatePassword(req.NewPassword); msg != "" {
+					writeError(w, http.StatusBadRequest, msg)
+					return
+				}
+				newHash, err := hashPassword(req.NewPassword)
+				if err != nil {
+					writeError(w, http.StatusInternalServerError, "failed to hash password")
+					return
+				}
+				if err := ps.SetPasswordHash(p.ID, newHash); err != nil {
+					writeError(w, http.StatusInternalServerError, "failed to save password")
+					return
+				}
+				p.HasPassword = true
+			}
 		}
 		// Replace any session this browser already has.
 		if old := sessionToken(r); old != "" {

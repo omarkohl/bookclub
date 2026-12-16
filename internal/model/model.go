@@ -3,15 +3,16 @@ package model
 import "time"
 
 type Settings struct {
-	CreditBudget int    `json:"credit_budget"`
-	VotingState  string `json:"voting_state"`
-	PinsEnabled  bool   `json:"pins_enabled"`
+	CreditBudget       int    `json:"credit_budget"`
+	VotingState        string `json:"voting_state"`
+	RequireLoginMethod bool   `json:"require_login_method"`
 }
 
 type Participant struct {
-	ID        int       `json:"id"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	HasPassword bool      `json:"has_password"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type Book struct {

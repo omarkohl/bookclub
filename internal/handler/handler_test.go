@@ -246,7 +246,7 @@ func TestAdminSettings_GetAndUpdate(t *testing.T) {
 	}
 
 	// Update
-	body := bytes.NewBufferString(`{"credit_budget":200,"voting_state":"revealed","pins_enabled":false}`)
+	body := bytes.NewBufferString(`{"credit_budget":200,"voting_state":"revealed"}`)
 	req, _ := http.NewRequest(http.MethodPut, base+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = http.DefaultClient.Do(req)
@@ -302,7 +302,7 @@ func TestAdminSettings_CreditBudgetClearsOverBudgetVotes(t *testing.T) {
 	resp.Body.Close()
 
 	// Admin lowers budget to 50 — Alice (80) is over, Bob (40) is fine
-	body = bytes.NewBufferString(`{"credit_budget":50,"voting_state":"open","pins_enabled":false}`)
+	body = bytes.NewBufferString(`{"credit_budget":50,"voting_state":"open"}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = http.DefaultClient.Do(req)
@@ -394,7 +394,7 @@ func TestAdminSettings_InvalidVotingState(t *testing.T) {
 	defer srv.Close()
 	base := srv.URL + "/api/testclub/admin/testadmin/"
 
-	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"invalid","pins_enabled":false}`)
+	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"invalid"}`)
 	req, _ := http.NewRequest(http.MethodPut, base+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := http.DefaultClient.Do(req)
@@ -547,7 +547,7 @@ func TestUserBooks_NominationBlockedWhenRevealed(t *testing.T) {
 	alicec := loginAs(t, srv, alice.ID)
 
 	// Set voting to revealed
-	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed","pins_enabled":false}`)
+	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed"}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := http.DefaultClient.Do(req)
@@ -1054,7 +1054,7 @@ func TestScores_IncludesVoteDetails(t *testing.T) {
 	resp.Body.Close()
 
 	// Reveal voting
-	body = bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed","pins_enabled":false}`)
+	body = bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed"}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = http.DefaultClient.Do(req)
