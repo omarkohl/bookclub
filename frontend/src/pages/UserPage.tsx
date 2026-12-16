@@ -18,15 +18,29 @@ import {
   PlusIcon,
   XIcon,
 } from "../components/Icons";
-
-const STORAGE_KEY = "bookclub_participant_id";
+import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
 
 export function UserPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState<number | null>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored ? Number(stored) : null;
+  const [loginError, setLoginError] = useState("");
+
+  // The session cookie is the identity. /me answers who we are (null = logged out).
+  const { data: me, isLoading: meLoading } = useQuery<Participant | null>({
+    queryKey: ["me"],
+    queryFn: async () => {
+      const res = await fetch(`${apiBase}/me`);
+      if (res.status === 401) return null;
+      if (!res.ok) throw new Error("Failed to fetch session");
+      return res.json();
+    },
   });
+
+  // Any request that finds the session gone sends us back to the picker.
+  useEffect(() => {
+    const onUnauthorized = () => queryClient.setQueryData(["me"], null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, [queryClient]);
 
   const { data: participants = [], isLoading } = useQuery<Participant[]>({
     queryKey: ["participants"],
@@ -40,29 +54,24 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   const { data: books = [] } = useQuery<Book[]>({
     queryKey: ["books"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/books`);
+      const res = await apiFetch(`${apiBase}/books`);
       if (!res.ok) throw new Error("Failed to fetch books");
       return res.json();
     },
+    enabled: !!me,
   });
 
   const { data: settings } = useQuery<Settings>({
     queryKey: ["settings"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/settings`);
+      const res = await apiFetch(`${apiBase}/settings`);
       if (!res.ok) throw new Error("Failed to fetch settings");
       return res.json();
     },
+    enabled: !!me,
   });
 
-  const selectedParticipant = useMemo(() => {
-    if (selectedId === null || participants.length === 0) return null;
-    const found = participants.find((p) => p.id === selectedId);
-    if (!found) {
-      localStorage.removeItem(STORAGE_KEY);
-    }
-    return found ?? null;
-  }, [participants, selectedId]);
+  const selectedParticipant = me ?? null;
 
   const myNomination = useMemo(
     () =>
@@ -76,17 +85,32 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     [books, selectedParticipant],
   );
 
-  const handleSelect = (id: number) => {
-    setSelectedId(id);
-    localStorage.setItem(STORAGE_KEY, String(id));
+  const handleSelect = async (id: number) => {
+    setLoginError("");
+    const res = await fetch(`${apiBase}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participant_id: id }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      setLoginError(body.error || "Login failed");
+      return;
+    }
+    // Drop data cached for a previous user before showing the new one.
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+    queryClient.setQueryData(["me"], await res.json());
   };
 
-  const handleLogout = () => {
-    setSelectedId(null);
-    localStorage.removeItem(STORAGE_KEY);
+  const logout = async (everywhere: boolean) => {
+    await fetch(`${apiBase}/${everywhere ? "logout-all" : "logout"}`, {
+      method: "POST",
+    });
+    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+    queryClient.setQueryData(["me"], null);
   };
 
-  if (isLoading) {
+  if (isLoading || meLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <p className="text-stone-500">Loading...</p>
@@ -124,6 +148,11 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             </li>
           ))}
         </ul>
+        {loginError && (
+          <p role="alert" className="mt-4 text-center text-sm text-red-600">
+            {loginError}
+          </p>
+        )}
       </div>
     );
   }
@@ -139,10 +168,17 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             {selectedParticipant.name}
           </span>
           <button
-            onClick={handleLogout}
+            onClick={() => logout(false)}
             className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
             Logout
+          </button>
+          <button
+            onClick={() => logout(true)}
+            title="End your sessions on all devices"
+            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+          >
+            Log out everywhere
           </button>
         </div>
       </div>
@@ -150,7 +186,6 @@ export function UserPage({ apiBase }: { apiBase: string }) {
       {!isRevealed && (
         <NominationSection
           apiBase={apiBase}
-          participantId={selectedParticipant.id}
           myNomination={myNomination}
           queryClient={queryClient}
         />
@@ -169,7 +204,6 @@ export function UserPage({ apiBase }: { apiBase: string }) {
 
       <BacklogSection
         apiBase={apiBase}
-        participantId={selectedParticipant.id}
         isRevealed={isRevealed}
         queryClient={queryClient}
       />
@@ -179,12 +213,10 @@ export function UserPage({ apiBase }: { apiBase: string }) {
 
 function NominationSection({
   apiBase,
-  participantId,
   myNomination,
   queryClient,
 }: {
   apiBase: string;
-  participantId: number;
   myNomination: Book | undefined;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
@@ -203,9 +235,8 @@ function NominationSection({
       authors: string;
       description: string;
       link: string;
-      participant_id: number;
     }) => {
-      const res = await fetch(`${apiBase}/books`, {
+      const res = await apiFetch(`${apiBase}/books`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -236,10 +267,10 @@ function NominationSection({
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${apiBase}/books/${myNomination!.id}`, {
+      const res = await apiFetch(`${apiBase}/books/${myNomination!.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...data, participant_id: participantId }),
+        body: JSON.stringify(data),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -255,7 +286,7 @@ function NominationSection({
 
   const deleteMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/${bookId}`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -270,10 +301,8 @@ function NominationSection({
 
   const moveToBacklogMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/${bookId}/move-to-backlog`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}/move-to-backlog`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ participant_id: participantId }),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -298,7 +327,6 @@ function NominationSection({
       authors: a,
       description: description.trim(),
       link: link.trim(),
-      participant_id: participantId,
     });
   };
 
@@ -457,12 +485,10 @@ function NominationSection({
 
 function BacklogSection({
   apiBase,
-  participantId,
   isRevealed,
   queryClient,
 }: {
   apiBase: string;
-  participantId: number;
   isRevealed: boolean;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
@@ -478,7 +504,7 @@ function BacklogSection({
   const { data: backlog = [] } = useQuery<Book[]>({
     queryKey: ["backlog"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/backlog`);
+      const res = await apiFetch(`${apiBase}/backlog`);
       if (!res.ok) throw new Error("Failed to fetch backlog");
       return res.json();
     },
@@ -491,7 +517,7 @@ function BacklogSection({
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${apiBase}/backlog`, {
+      const res = await apiFetch(`${apiBase}/backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -514,13 +540,10 @@ function BacklogSection({
 
   const nominateMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/nominate-from-backlog`, {
+      const res = await apiFetch(`${apiBase}/books/nominate-from-backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          book_id: bookId,
-          participant_id: participantId,
-        }),
+        body: JSON.stringify({ book_id: bookId }),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -536,7 +559,7 @@ function BacklogSection({
 
   const deleteMutation = useMutation({
     mutationFn: async (bookId: number) => {
-      const res = await fetch(`${apiBase}/books/${bookId}`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -562,7 +585,7 @@ function BacklogSection({
         link: string;
       };
     }) => {
-      const res = await fetch(`${apiBase}/books/${bookId}`, {
+      const res = await apiFetch(`${apiBase}/books/${bookId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -773,9 +796,7 @@ function VotingSection({
   const { data: myVotes = [] } = useQuery<Vote[]>({
     queryKey: ["votes", participantId],
     queryFn: async () => {
-      const res = await fetch(
-        `${apiBase}/votes?participant_id=${participantId}`,
-      );
+      const res = await apiFetch(`${apiBase}/votes`);
       if (!res.ok) throw new Error("Failed to fetch votes");
       return res.json();
     },
@@ -784,7 +805,7 @@ function VotingSection({
   const { data: scores = [] } = useQuery<BookScore[]>({
     queryKey: ["scores"],
     queryFn: async () => {
-      const res = await fetch(`${apiBase}/scores`);
+      const res = await apiFetch(`${apiBase}/scores`);
       if (!res.ok) throw new Error("Failed to fetch scores");
       return res.json();
     },
@@ -847,13 +868,10 @@ function VotingSection({
 
   const voteMutation = useMutation({
     mutationFn: async (votes: { book_id: number; credits: number }[]) => {
-      const res = await fetch(`${apiBase}/votes`, {
+      const res = await apiFetch(`${apiBase}/votes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          participant_id: participantId,
-          votes,
-        }),
+        body: JSON.stringify({ votes }),
       });
       if (!res.ok) {
         const body = await res.json();

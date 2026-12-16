@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, userFetch } from "./helpers";
 
 let server: TestServer;
 
@@ -39,37 +39,32 @@ test.describe("Phase 6: Admin Participant & Book Management", () => {
     ).id;
 
     // Both nominate books
-    await fetch(`${server.apiBase}/books`, {
+    await userFetch(server, aliceId, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Dune",
         authors: "Frank Herbert",
-        participant_id: aliceId,
       }),
     });
-    await fetch(`${server.apiBase}/books`, {
+    await userFetch(server, bobId, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Neuromancer",
         authors: "William Gibson",
-        participant_id: bobId,
       }),
     });
 
     // Bob votes on Alice's book
-    const booksRes = await fetch(`${server.apiBase}/books`);
+    const booksRes = await userFetch(server, aliceId, "/books");
     const books = await booksRes.json();
-    const duneId = books.find(
-      (b: { title: string }) => b.title === "Dune",
-    ).id;
+    const duneId = books.find((b: { title: string }) => b.title === "Dune").id;
 
-    await fetch(`${server.apiBase}/votes`, {
+    await userFetch(server, bobId, "/votes", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        participant_id: bobId,
         votes: [{ book_id: duneId, credits: 25 }],
       }),
     });

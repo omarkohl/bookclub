@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, userFetch } from "./helpers";
 
 let server: TestServer;
 let aliceId: number;
@@ -26,38 +26,33 @@ test.beforeAll(async () => {
   bobId = participants.find((p: { name: string }) => p.name === "Bob").id;
 
   // Both nominate
-  await fetch(`${server.apiBase}/books`, {
+  await userFetch(server, aliceId, "/books", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Dune",
       authors: "Frank Herbert",
-      participant_id: aliceId,
     }),
   });
-  await fetch(`${server.apiBase}/books`, {
+  await userFetch(server, bobId, "/books", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Neuromancer",
       authors: "William Gibson",
-      participant_id: bobId,
     }),
   });
 
-  const booksRes = await fetch(`${server.apiBase}/books`);
+  const booksRes = await userFetch(server, aliceId, "/books");
   const books = await booksRes.json();
   const dune = books.find((b: { title: string }) => b.title === "Dune");
-  const neuro = books.find(
-    (b: { title: string }) => b.title === "Neuromancer",
-  );
+  const neuro = books.find((b: { title: string }) => b.title === "Neuromancer");
 
   // Alice votes 80 credits
-  await fetch(`${server.apiBase}/votes`, {
+  await userFetch(server, aliceId, "/votes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      participant_id: aliceId,
       votes: [
         { book_id: dune.id, credits: 50 },
         { book_id: neuro.id, credits: 30 },
@@ -66,11 +61,10 @@ test.beforeAll(async () => {
   });
 
   // Bob votes 40 credits
-  await fetch(`${server.apiBase}/votes`, {
+  await userFetch(server, bobId, "/votes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      participant_id: bobId,
       votes: [{ book_id: dune.id, credits: 40 }],
     }),
   });
@@ -108,16 +102,12 @@ test.describe("Phase 5: Credit Budget Management", () => {
     ).not.toBeVisible();
 
     // Verify Alice's votes were cleared via API
-    const aliceVotes = await fetch(
-      `${server.apiBase}/votes?participant_id=${aliceId}`,
-    );
+    const aliceVotes = await userFetch(server, aliceId, "/votes");
     const aliceData = await aliceVotes.json();
     expect(aliceData).toHaveLength(0);
 
     // Verify Bob's votes are still there
-    const bobVotes = await fetch(
-      `${server.apiBase}/votes?participant_id=${bobId}`,
-    );
+    const bobVotes = await userFetch(server, bobId, "/votes");
     const bobData = await bobVotes.json();
     expect(bobData).toHaveLength(1);
   });
@@ -129,9 +119,11 @@ test.describe("Phase 5: Credit Budget Management", () => {
     await page.getByRole("button", { name: "Update" }).click();
 
     // Should not see confirmation, budget updates directly
-    await expect(page.getByRole("button", { name: "Confirm" })).not.toBeVisible();
-    await page.waitForFunction(
-      () => document.body.textContent?.includes("200"),
+    await expect(
+      page.getByRole("button", { name: "Confirm" }),
+    ).not.toBeVisible();
+    await page.waitForFunction(() =>
+      document.body.textContent?.includes("200"),
     );
   });
 });

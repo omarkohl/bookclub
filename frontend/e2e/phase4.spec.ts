@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, userFetch } from "./helpers";
 
 let server: TestServer;
 
@@ -25,38 +25,33 @@ test.beforeAll(async () => {
   const bob = participants.find((p: { name: string }) => p.name === "Bob");
 
   // Both nominate books
-  await fetch(`${server.apiBase}/books`, {
+  await userFetch(server, alice.id, "/books", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Dune",
       authors: "Frank Herbert",
-      participant_id: alice.id,
     }),
   });
-  await fetch(`${server.apiBase}/books`, {
+  await userFetch(server, bob.id, "/books", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Neuromancer",
       authors: "William Gibson",
-      participant_id: bob.id,
     }),
   });
 
   // Alice votes
-  const booksRes = await fetch(`${server.apiBase}/books`);
+  const booksRes = await userFetch(server, alice.id, "/books");
   const books = await booksRes.json();
   const dune = books.find((b: { title: string }) => b.title === "Dune");
-  const neuro = books.find(
-    (b: { title: string }) => b.title === "Neuromancer",
-  );
+  const neuro = books.find((b: { title: string }) => b.title === "Neuromancer");
 
-  await fetch(`${server.apiBase}/votes`, {
+  await userFetch(server, alice.id, "/votes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      participant_id: alice.id,
       votes: [
         { book_id: dune.id, credits: 25 },
         { book_id: neuro.id, credits: 9 },
@@ -65,11 +60,10 @@ test.beforeAll(async () => {
   });
 
   // Bob votes
-  await fetch(`${server.apiBase}/votes`, {
+  await userFetch(server, bob.id, "/votes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      participant_id: bob.id,
       votes: [
         { book_id: dune.id, credits: 4 },
         { book_id: neuro.id, credits: 36 },
@@ -83,9 +77,7 @@ test.afterAll(() => {
 });
 
 test.describe("Phase 4: Voting State & Results", () => {
-  test("admin toggles voting state and user sees results", async ({
-    page,
-  }) => {
+  test("admin toggles voting state and user sees results", async ({ page }) => {
     // Admin reveals results
     await page.goto(server.adminUrl);
     await expect(
@@ -120,13 +112,12 @@ test.describe("Phase 4: Voting State & Results", () => {
 
   test("nominations are frozen when results revealed", async () => {
     // Try to nominate via API — should be rejected
-    const res = await fetch(`${server.apiBase}/books`, {
+    const res = await userFetch(server, 1, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Forbidden Book",
         authors: "Nobody",
-        participant_id: 1,
       }),
     });
     expect(res.status).toBe(409);
@@ -134,11 +125,10 @@ test.describe("Phase 4: Voting State & Results", () => {
 
   test("voting is locked when results revealed", async () => {
     // Try to vote via API — should be rejected
-    const res = await fetch(`${server.apiBase}/votes`, {
+    const res = await userFetch(server, 1, "/votes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        participant_id: 1,
         votes: [{ book_id: 1, credits: 10 }],
       }),
     });

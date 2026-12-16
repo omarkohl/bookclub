@@ -12,7 +12,6 @@ import {
   XIcon,
   PlusIcon,
 } from "../components/Icons";
-import { getApiBase } from "../api";
 
 export function AdminPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
@@ -256,8 +255,6 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
-  const clubApiBase = getApiBase();
-
   const addBacklogMutation = useMutation({
     mutationFn: async (data: {
       title: string;
@@ -265,7 +262,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${clubApiBase}/backlog`, {
+      const res = await fetch(`${apiBase}/backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
