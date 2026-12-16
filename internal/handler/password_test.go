@@ -10,7 +10,7 @@ import (
 	"github.com/omar/bookclub/internal/model"
 )
 
-const adminBase = "/api/testclub/admin/testadmin/"
+const adminBase = "/api/testclub/admin/"
 
 // tryLogin posts a login request from a fresh client and returns the
 // status, the error code (if any) and the client.
@@ -46,7 +46,7 @@ func meStatus(t *testing.T, srv *httptest.Server, c *http.Client) int {
 func TestPassword_SetThenLoginRequiresIt(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	ac := loginAs(t, srv, alice.ID)
 
 	if st := setPassword(t, srv, ac, `{"new_password":"secret123"}`); st != http.StatusNoContent {
@@ -73,7 +73,7 @@ func TestPassword_SetThenLoginRequiresIt(t *testing.T) {
 func TestPassword_MinLength(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	ac := loginAs(t, srv, alice.ID)
 	if st := setPassword(t, srv, ac, `{"new_password":"short"}`); st != http.StatusBadRequest {
 		t.Errorf("expected 400, got %d", st)
@@ -83,7 +83,7 @@ func TestPassword_MinLength(t *testing.T) {
 func TestPassword_ChangeNeedsCurrentAndEndsOtherSessions(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	c1 := loginAs(t, srv, alice.ID)
 	c2 := loginAs(t, srv, alice.ID)
 	setPassword(t, srv, c1, `{"new_password":"secret123"}`)
@@ -105,7 +105,7 @@ func TestPassword_ChangeNeedsCurrentAndEndsOtherSessions(t *testing.T) {
 func TestPassword_Remove(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	ac := loginAs(t, srv, alice.ID)
 	setPassword(t, srv, ac, `{"new_password":"secret123"}`)
 
@@ -128,7 +128,7 @@ func TestPassword_Remove(t *testing.T) {
 func TestPassword_LockoutAfterFiveFailures(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	setPassword(t, srv, loginAs(t, srv, alice.ID), `{"new_password":"secret123"}`)
 
 	for i := 0; i < 5; i++ {
@@ -143,8 +143,8 @@ func TestPassword_LockoutAfterFiveFailures(t *testing.T) {
 func TestParticipants_PublicListShowsHasPassword(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
-	createParticipant(t, srv.URL+adminBase, "Bob")
+	alice := createParticipant(t, srv, "Alice")
+	createParticipant(t, srv, "Bob")
 	setPassword(t, srv, loginAs(t, srv, alice.ID), `{"new_password":"secret123"}`)
 
 	resp, _ := http.Get(srv.URL + "/api/testclub/participants")
@@ -163,9 +163,9 @@ func TestParticipants_PublicListShowsHasPassword(t *testing.T) {
 func TestRequireLoginMethod(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 
-	resp := doJSON(t, http.DefaultClient, http.MethodPut, srv.URL+adminBase+"settings",
+	resp := doJSON(t, adminC(t, srv), http.MethodPut, srv.URL+adminBase+"settings",
 		`{"credit_budget":100,"voting_state":"open","require_login_method":true}`)
 	var s model.Settings
 	json.NewDecoder(resp.Body).Decode(&s)
@@ -198,11 +198,11 @@ func TestRequireLoginMethod(t *testing.T) {
 func TestAdminClearPassword(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+adminBase, "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	ac := loginAs(t, srv, alice.ID)
 	setPassword(t, srv, ac, `{"new_password":"secret123"}`)
 
-	resp := postJSON(t, http.DefaultClient, fmt.Sprintf("%s%sparticipants/%d/clear-password", srv.URL, adminBase, alice.ID), "")
+	resp := postJSON(t, adminC(t, srv), fmt.Sprintf("%s%sparticipants/%d/clear-password", srv.URL, adminBase, alice.ID), "")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("expected 204, got %d", resp.StatusCode)

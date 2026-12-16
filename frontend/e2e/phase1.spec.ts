@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, openAdminPage } from "./helpers";
 
 let server: TestServer;
 
@@ -12,62 +12,64 @@ test.afterAll(() => {
 });
 
 test.describe("Phase 1: Participants & Identity Selection", () => {
-  test("admin adds and removes participants", async ({ page }) => {
-    // Load the empty status first, so that only a refresh can fill it
-    const statusLoaded = page.waitForResponse("**/participant-stats");
-    await page.goto(server.adminUrl);
-    await statusLoaded;
-    const participants = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Participants" }),
+  test("admin adds and removes participants", async ({ browser }) => {
+    const adminPage = await openAdminPage(browser, server);
+    const participants = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Participants" }),
     });
-    const status = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Status" }),
+    const status = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Status" }),
     });
+    // The admin is listed, so the status is loaded: only a refresh can change it
+    await expect(status).toBeVisible();
 
-    // Should see admin page
+    // Should see admin adminPage
     await expect(
-      page.getByRole("heading", { name: "Book Club Admin" }),
+      adminPage.getByRole("heading", { name: "Book Club Admin" }),
     ).toBeVisible();
-    await expect(page.getByText("No participants yet")).toBeVisible();
+    // Only the admin exists so far
+    const items = participants.getByRole("listitem");
+    await expect(items).toHaveCount(1);
 
     // Add Alice
-    await page.getByLabel("Participant name").fill("Alice");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await adminPage.getByLabel("Participant name").fill("Alice");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
     await expect(participants.getByText("Alice")).toBeVisible();
 
     // Add Bob
-    await page.getByLabel("Participant name").fill("Bob");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await adminPage.getByLabel("Participant name").fill("Bob");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
     await expect(participants.getByText("Bob")).toBeVisible();
     await expect(status.getByText("Alice")).toBeVisible();
     await expect(status.getByText("Bob")).toBeVisible();
 
-    // Should show both participants
-    const items = participants.getByRole("listitem");
-    await expect(items).toHaveCount(2);
+    // Admin, Alice, Bob
+    await expect(items).toHaveCount(3);
 
     // Delete Alice
-    await page.getByRole("button", { name: "Delete Alice" }).click();
-    await expect(items).toHaveCount(1);
+    await adminPage.getByRole("button", { name: "Delete Alice" }).click();
+    await expect(items).toHaveCount(2);
     await expect(participants.getByText("Alice")).not.toBeVisible();
     await expect(status.getByText("Alice")).not.toBeVisible();
     await expect(participants.getByText("Bob")).toBeVisible();
   });
 
-  test("admin cannot add duplicate participant", async ({ page }) => {
-    await page.goto(server.adminUrl);
-    const participants = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Participants" }),
+  test("admin cannot add duplicate participant", async ({ browser }) => {
+    const adminPage = await openAdminPage(browser, server);
+    const participants = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Participants" }),
     });
 
     // Bob already exists from previous test — add Charlie, then duplicate
-    await page.getByLabel("Participant name").fill("Charlie");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await adminPage.getByLabel("Participant name").fill("Charlie");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
     await expect(participants.getByText("Charlie")).toBeVisible();
 
-    await page.getByLabel("Participant name").fill("Charlie");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("participant already exists")).toBeVisible();
+    await adminPage.getByLabel("Participant name").fill("Charlie");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(
+      adminPage.getByText("participant already exists"),
+    ).toBeVisible();
   });
 
   test("user picks their name from participant list", async ({ page }) => {
@@ -92,18 +94,5 @@ test.describe("Phase 1: Participants & Identity Selection", () => {
     await expect(
       page.getByRole("heading", { name: "Who are you?" }),
     ).toBeVisible();
-  });
-
-  test("user sees empty state when no participants exist", async ({ page }) => {
-    // Start a fresh server with no participants
-    const fresh = await startServer({ port: 18090 });
-    try {
-      await page.goto(fresh.clubUrl);
-      await expect(
-        page.getByText("No participants have been added yet"),
-      ).toBeVisible();
-    } finally {
-      fresh.cleanup();
-    }
   });
 });

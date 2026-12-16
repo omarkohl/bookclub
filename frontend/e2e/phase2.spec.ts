@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, openAdminPage } from "./helpers";
 
 let server: TestServer;
 
@@ -14,18 +14,19 @@ test.afterAll(() => {
 test.describe("Phase 2: Books & Nominations", () => {
   test("user nominates, sees book list, admin manages books", async ({
     page,
+    browser,
   }) => {
     // Setup: admin adds participants
-    await page.goto(server.adminUrl);
-    const participants = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Participants" }),
+    const adminPage = await openAdminPage(browser, server);
+    const participants = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Participants" }),
     });
-    await page.getByLabel("Participant name").fill("Alice");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await adminPage.getByLabel("Participant name").fill("Alice");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
     await expect(participants.getByText("Alice")).toBeVisible();
 
-    await page.getByLabel("Participant name").fill("Bob");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await adminPage.getByLabel("Participant name").fill("Bob");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
     await expect(participants.getByText("Bob")).toBeVisible();
 
     // User flow: Alice picks identity and nominates
@@ -58,11 +59,11 @@ test.describe("Phase 2: Books & Nominations", () => {
     await expect(page.getByRole("heading", { name: "Vote" })).toBeVisible();
 
     // Admin sees the nomination and deletes it (with confirmation)
-    await page.goto(server.adminUrl);
-    await expect(page.getByText("Dune")).toBeVisible();
-    page.on("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "Delete Dune" }).click();
-    await expect(page.getByText("No nominations yet")).toBeVisible();
+    await adminPage.goto(server.adminUrl);
+    await expect(adminPage.getByText("Dune")).toBeVisible();
+    adminPage.on("dialog", (dialog) => dialog.accept());
+    await adminPage.getByRole("button", { name: "Delete Dune" }).click();
+    await expect(adminPage.getByText("No nominations yet")).toBeVisible();
 
     // User nominates again
     await page.goto(server.clubUrl);
@@ -75,16 +76,16 @@ test.describe("Phase 2: Books & Nominations", () => {
     await page.getByRole("button", { name: "Nominate", exact: true }).click();
 
     // Admin moves it to backlog
-    await page.goto(server.adminUrl);
-    await expect(page.getByText("Neuromancer")).toBeVisible();
-    await page
+    await adminPage.goto(server.adminUrl);
+    await expect(adminPage.getByText("Neuromancer")).toBeVisible();
+    await adminPage
       .getByRole("button", { name: "Move Neuromancer to backlog" })
       .click();
 
     // Should appear in backlog, nominations empty
-    await expect(page.getByText("No nominations yet")).toBeVisible();
-    const backlogSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Backlog" }),
+    await expect(adminPage.getByText("No nominations yet")).toBeVisible();
+    const backlogSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Backlog" }),
     });
     await expect(backlogSection.getByText("Neuromancer")).toBeVisible();
   });

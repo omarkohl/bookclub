@@ -5,7 +5,7 @@ let server: TestServer;
 
 test.beforeAll(async () => {
   server = await startServer({ port: 18900 });
-  await fetch(`${server.adminApiBase}/participants`, {
+  await server.adminFetch(`${server.adminApiBase}/participants`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "Alice" }),

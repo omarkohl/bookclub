@@ -241,6 +241,14 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           <span className="text-sm text-stone-500">
             {selectedParticipant.name}
           </span>
+          {selectedParticipant.is_admin && (
+            <a
+              href="admin/"
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            >
+              Admin
+            </a>
+          )}
           <button
             onClick={() => setShowAccount((v) => !v)}
             aria-expanded={showAccount}
