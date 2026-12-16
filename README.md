@@ -86,6 +86,20 @@ All configuration is via environment variables (see `.env.example`):
 | `BOOKCLUB_BASE_URL` | `http://localhost:{PORT}` | Public URL, used in printed links |
 | `BOOKCLUB_DB_PATH` | `bookclub.db` | SQLite database path |
 
+### Email (optional)
+
+Set `BOOKCLUB_SMTP_HOST` to turn on email. Then `BOOKCLUB_BASE_URL` and `BOOKCLUB_SMTP_FROM` are required. Without `BOOKCLUB_SMTP_HOST` all email features are hidden.
+
+| Variable | Default | Description |
+|---|---|---|
+| `BOOKCLUB_SMTP_HOST` | — | SMTP server; turns email on |
+| `BOOKCLUB_SMTP_PORT` | `587` | SMTP port |
+| `BOOKCLUB_SMTP_USER` / `BOOKCLUB_SMTP_PASSWORD` | — | Login (optional) |
+| `BOOKCLUB_SMTP_FROM` | — | Sender, e.g. `Book Club <club@example.com>` |
+| `BOOKCLUB_SMTP_TLS` | `starttls` | `starttls`, `tls` (implicit, port 465) or `none` |
+
+Use **Send test email** in the admin UI to check the settings.
+
 The club secret forms the URL — pick something unguessable. Members select their name to log in; members with a password must also enter it. The admin can require a password for everyone.
 
 ## Development

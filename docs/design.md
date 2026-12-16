@@ -68,6 +68,10 @@ Passwords are optional. Each participant can set, change or remove their own pas
 - Admin setting **require login method**: participants without a password must set one at login (`setup_required`, then send `new_password`). They cannot remove their only login method while it is on.
 - The admin can clear a participant's password (not that of an admin). This also ends all of their sessions.
 
+### Email
+
+Email is optional. It is on when `BOOKCLUB_SMTP_HOST` is set (SMTP only, no provider APIs); then `BOOKCLUB_BASE_URL` is required, because emails need absolute links and the `Host` header must not be trusted. Settings responses carry `email_enabled` so the UI can hide email features. Admins can send a test email (`POST /admin/test-email`); SMTP errors are shown to the admin. Emails have a plain text and a simple HTML part, no images, no tracking.
+
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.

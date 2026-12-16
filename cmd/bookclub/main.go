@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/omar/bookclub/internal/handler"
+	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/store"
 )
 
@@ -48,6 +49,8 @@ func main() {
 		ClubSecret: clubSecret,
 		Version:    Version,
 		BuildDate:  BuildDate,
+		Mailer:     mailerFromEnv(),
+		BaseURL:    baseURL,
 	})
 
 	addr := fmt.Sprintf(":%s", port)
@@ -55,6 +58,31 @@ func main() {
 	if err := http.ListenAndServe(addr, h); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+// mailerFromEnv returns an SMTP sender, or nil if BOOKCLUB_SMTP_HOST is not set.
+func mailerFromEnv() mail.Sender {
+	host := os.Getenv("BOOKCLUB_SMTP_HOST")
+	if host == "" {
+		log.Printf("email is off (BOOKCLUB_SMTP_HOST not set)")
+		return nil
+	}
+	if os.Getenv("BOOKCLUB_BASE_URL") == "" {
+		log.Fatalf("BOOKCLUB_BASE_URL is required when BOOKCLUB_SMTP_HOST is set (emails need absolute links)")
+	}
+	s := &mail.SMTPSender{
+		Host:     host,
+		Port:     envOr("BOOKCLUB_SMTP_PORT", "587"),
+		User:     os.Getenv("BOOKCLUB_SMTP_USER"),
+		Password: os.Getenv("BOOKCLUB_SMTP_PASSWORD"),
+		From:     os.Getenv("BOOKCLUB_SMTP_FROM"),
+		TLS:      envOr("BOOKCLUB_SMTP_TLS", "starttls"),
+	}
+	if err := s.Validate(); err != nil {
+		log.Fatalf("email configuration: %v", err)
+	}
+	log.Printf("email is on (SMTP %s:%s, %s)", s.Host, s.Port, s.TLS)
+	return s
 }
 
 // logSetupLinkIfNoAdmin prints a one-time link to create the first admin.

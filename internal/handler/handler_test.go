@@ -24,17 +24,28 @@ var adminClients sync.Map
 // setupEmptyServer starts a server on a fresh database without any admin.
 func setupEmptyServer(t *testing.T) (*httptest.Server, *sql.DB) {
 	t.Helper()
+	return setupEmptyServerWith(t, nil)
+}
+
+// setupEmptyServerWith is setupEmptyServer with a hook to change the config.
+func setupEmptyServerWith(t *testing.T, configure func(*handler.Config)) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	db, err := store.New(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("store.New() error: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h := handler.New(db, handler.Config{
+	cfg := handler.Config{
 		ClubSecret: "testclub",
 		Version:    "test",
 		BuildDate:  "2000-01-01",
 		BcryptCost: bcrypt.MinCost,
-	})
+		BaseURL:    "https://club.example",
+	}
+	if configure != nil {
+		configure(&cfg)
+	}
+	h := handler.New(db, cfg)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return srv, db
@@ -44,7 +55,13 @@ func setupEmptyServer(t *testing.T) (*httptest.Server, *sql.DB) {
 // "adminpass") was created through the setup link.
 func setupTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv, db := setupEmptyServer(t)
+	return setupTestServerWith(t, nil)
+}
+
+// setupTestServerWith is setupTestServer with a hook to change the config.
+func setupTestServerWith(t *testing.T, configure func(*handler.Config)) *httptest.Server {
+	t.Helper()
+	srv, db := setupEmptyServerWith(t, configure)
 	token, err := store.NewSetupTokenStore(db).CreateBootstrap()
 	if err != nil {
 		t.Fatalf("CreateBootstrap: %v", err)
