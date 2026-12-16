@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/omar/bookclub/internal/handler"
 	"github.com/omar/bookclub/internal/store"
@@ -28,6 +29,8 @@ func main() {
 	}
 	defer func() { _ = db.Close() }()
 
+	go cleanupSessions(store.NewSessionStore(db))
+
 	h := handler.New(db, clubSecret, adminSecret, Version, BuildDate)
 
 	addr := fmt.Sprintf(":%s", port)
@@ -42,4 +45,15 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// cleanupSessions removes expired sessions every hour.
+func cleanupSessions(sess *store.SessionStore) {
+	for range time.Tick(time.Hour) {
+		if n, err := sess.DeleteExpired(); err != nil {
+			log.Printf("session cleanup: %v", err)
+		} else if n > 0 {
+			log.Printf("session cleanup: removed %d expired sessions", n)
+		}
+	}
 }

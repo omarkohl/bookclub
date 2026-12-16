@@ -52,9 +52,7 @@ test.describe("Phase 2: Books & Nominations", () => {
     await expect(nominationSection.getByText("Frank Herbert")).toBeVisible();
 
     // Should see the book in the voting section
-    await expect(
-      page.getByRole("heading", { name: "Vote" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Vote" })).toBeVisible();
 
     // Admin sees the nomination and deletes it (with confirmation)
     await page.goto(server.adminUrl);
@@ -65,7 +63,7 @@ test.describe("Phase 2: Books & Nominations", () => {
 
     // User nominates again
     await page.goto(server.clubUrl);
-    // Alice still selected from localStorage
+    // Alice is still logged in (session cookie)
     await expect(
       page.getByText("You haven't nominated a book yet"),
     ).toBeVisible();
@@ -95,13 +93,9 @@ test.describe("Phase 2: Books & Nominations", () => {
 
     await page.getByLabel("Book title").fill("Hyperion");
     await page.getByLabel("Author(s)").fill("Dan Simmons");
-    await page
-      .getByLabel("Description")
-      .fill("A far-future pilgrimage tale");
+    await page.getByLabel("Description").fill("A far-future pilgrimage tale");
     await page.getByLabel("Link").fill("https://example.com/hyperion");
-    await page
-      .getByRole("button", { name: "Nominate", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Nominate", exact: true }).click();
 
     // Book should appear in the voting section
     const voteSection = page.locator("section").filter({

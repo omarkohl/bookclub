@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, userFetch } from "./helpers";
 
 let server: TestServer;
 
@@ -37,22 +37,20 @@ test.describe("Phase 3: Quadratic Voting", () => {
     const bob = participants.find((p: { name: string }) => p.name === "Bob");
 
     // Alice and Bob nominate books via API
-    await fetch(`${server.apiBase}/books`, {
+    await userFetch(server, alice.id, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Dune",
         authors: "Frank Herbert",
-        participant_id: alice.id,
       }),
     });
-    await fetch(`${server.apiBase}/books`, {
+    await userFetch(server, bob.id, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Neuromancer",
         authors: "William Gibson",
-        participant_id: bob.id,
       }),
     });
 
@@ -114,10 +112,10 @@ test.describe("Phase 3: Quadratic Voting", () => {
           body: JSON.stringify({ name }),
         });
         const { id } = await res.json();
-        await fetch(`${srv.apiBase}/books`, {
+        await userFetch(srv, id, "/books", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, authors: "X", participant_id: id }),
+          body: JSON.stringify({ title, authors: "X" }),
         });
       };
       await nominate("Carol", "Dune");
