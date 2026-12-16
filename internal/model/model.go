@@ -6,6 +6,8 @@ type Settings struct {
 	CreditBudget       int    `json:"credit_budget"`
 	VotingState        string `json:"voting_state"`
 	RequireLoginMethod bool   `json:"require_login_method"`
+	// EmailEnabled is not stored: it is true when SMTP is configured.
+	EmailEnabled bool `json:"email_enabled"`
 }
 
 type Participant struct {

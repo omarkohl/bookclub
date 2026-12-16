@@ -21,6 +21,7 @@ export interface Settings {
   credit_budget: number;
   voting_state: string;
   require_login_method: boolean;
+  email_enabled: boolean;
 }
 
 export interface Vote {
