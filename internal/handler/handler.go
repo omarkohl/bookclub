@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bytes"
 	"database/sql"
 	"embed"
 	"errors"
+	"html"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -898,6 +900,10 @@ func New(db *sql.DB, cfg Config) http.Handler {
 					return
 				}
 			}
+			// Icons and the manifest live at the root of the build.
+			if idx := strings.LastIndex(path, "/"); idx >= 0 && serveStaticFile(w, frontendFS, path[idx+1:]) {
+				return
+			}
 		}
 
 		// SPA fallback: serve index.html.
@@ -905,6 +911,12 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		if err != nil {
 			http.NotFound(w, r)
 			return
+		}
+		if cfg.BaseURL != "" {
+			// Link previews ignore relative image URLs.
+			index = bytes.Replace(index,
+				[]byte(`content="./og-image.png"`),
+				[]byte(`content="`+html.EscapeString(strings.TrimSuffix(cfg.BaseURL, "/")+clubPrefix)+`og-image.png"`), 1)
 		}
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write(index)
@@ -972,6 +984,8 @@ func serveStaticFile(w http.ResponseWriter, fsys fs.FS, path string) bool {
 		ct = "image/x-icon"
 	case strings.HasSuffix(path, ".json"):
 		ct = "application/json"
+	case strings.HasSuffix(path, ".webmanifest"):
+		ct = "application/manifest+json"
 	case strings.HasSuffix(path, ".woff2"):
 		ct = "font/woff2"
 	case strings.HasSuffix(path, ".woff"):
