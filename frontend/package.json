@@ -8,13 +8,17 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "images": "node scripts/render-images.mjs",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.7",
+    "i18next": "^27.2.13",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
     "tailwindcss": "^4.2.2"
   },
   "devDependencies": {
