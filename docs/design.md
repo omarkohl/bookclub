@@ -230,6 +230,7 @@ Each user gets a configurable credit budget (default: 100). Users distribute int
 - After a book is deleted or moved to backlog, the user can nominate again.
 - **Nominating:** users can nominate, modify, move to backlog, or delete their nomination freely.
 - **Voting and Revealed:** nominations are frozen — no nominating, moving or deleting nominations. Fixing the text of a nomination is allowed. Admin actions are not limited by the phase.
+- **List order:** the user's own nomination comes first. The other books come in a random order that is stable for each user and phase (seeded by user and phase change), so the position of a book does not bias votes. After the reveal, books are sorted by score.
 
 ### Backlog
 - Anyone can add books to the backlog, and delete backlog entries, in every phase.

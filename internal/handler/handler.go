@@ -329,9 +329,15 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusInternalServerError, "failed to list books")
 				return
 			}
+			settings, err := ss.Get()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to get settings")
+				return
+			}
 			if books == nil {
 				books = []model.Book{}
 			}
+			votingOrder(books, pid, settings.PhaseChangeID)
 			writeJSON(w, http.StatusOK, books)
 		case http.MethodPost:
 			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
