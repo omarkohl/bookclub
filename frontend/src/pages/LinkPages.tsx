@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { clubPath } from "../api";
+import { NOTIFICATION_LABELS } from "../notifications";
 
 const buttonClass =
   "rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50";
@@ -136,6 +137,39 @@ export function ConfirmEmailPage({
         </p>
       )}
       {!error && !result && <p className="text-stone-500">Confirming...</p>}
+      <a href={clubPath()} className="block text-sm underline">
+        Go to the club page
+      </a>
+    </Frame>
+  );
+}
+
+/** /{club}/unsubscribe/{token}: the link at the end of a reminder email. */
+export function UnsubscribePage({
+  apiBase,
+  token,
+}: {
+  apiBase: string;
+  token: string;
+}) {
+  const { result, error } = usePostOnce<{ kind: string }>(
+    `${apiBase}/unsubscribe/${token}`,
+  );
+  return (
+    <Frame>
+      {error && (
+        <p role="alert" className="text-red-600">
+          {error}
+        </p>
+      )}
+      {result && (
+        <p role="status" className="text-stone-700">
+          You will no longer get these emails: “
+          {NOTIFICATION_LABELS[result.kind] ?? result.kind}”. You can turn them
+          on again under Account.
+        </p>
+      )}
+      {!error && !result && <p className="text-stone-500">Saving...</p>}
       <a href={clubPath()} className="block text-sm underline">
         Go to the club page
       </a>
