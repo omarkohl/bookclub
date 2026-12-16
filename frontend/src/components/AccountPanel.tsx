@@ -20,13 +20,15 @@ async function errorText(res: Response, fallback: string): Promise<string> {
   }
 }
 
-/** Account settings: set, change or remove your password. */
+/** Account settings: password and email address. */
 export function AccountPanel({
   apiBase,
   me,
+  emailEnabled,
 }: {
   apiBase: string;
   me: Participant;
+  emailEnabled: boolean;
 }) {
   const queryClient = useQueryClient();
   const [current, setCurrent] = useState("");
@@ -141,6 +143,114 @@ export function AccountPanel({
           {message}
         </p>
       )}
+      {(emailEnabled || me.email) && (
+        <EmailSection apiBase={apiBase} me={me} emailEnabled={emailEnabled} />
+      )}
     </section>
+  );
+}
+
+/** Set, change or remove your email address. A new address needs confirmation. */
+function EmailSection({
+  apiBase,
+  me,
+  emailEnabled,
+}: {
+  apiBase: string;
+  me: Participant;
+  emailEnabled: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMessage("");
+    setError("");
+    const res = await apiFetch(`${apiBase}/email`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setError(await errorText(res, "Failed to save email address"));
+      return;
+    }
+    setMessage(
+      `We sent a link to ${email.trim()}. Open it to confirm the address.`,
+    );
+    setEmail("");
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    const res = await apiFetch(`${apiBase}/email`, { method: "DELETE" });
+    setBusy(false);
+    if (!res.ok) {
+      setError(await errorText(res, "Failed to remove email address"));
+      return;
+    }
+    setMessage("Email address removed.");
+    queryClient.invalidateQueries({ queryKey: ["me"] });
+  };
+
+  return (
+    <div className="mt-6 border-t border-stone-200 pt-4">
+      <h3 className="text-sm font-semibold">Email</h3>
+      <p className="mt-1 text-sm text-stone-500">
+        {me.email
+          ? `Your address: ${me.email}. You log in with a link sent to it${me.has_password ? " or with your password" : ""}.`
+          : "Add an address to log in with a link sent by email. Only you and the admins can see it."}
+      </p>
+      {emailEnabled && (
+        <form onSubmit={save} className="mt-3 space-y-2">
+          <input
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@example.com"
+            aria-label="Email address"
+            className={inputClass}
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={busy || !email.trim()}
+              className={buttonClass}
+            >
+              {me.email ? "Change email" : "Add email"}
+            </button>
+            {me.email && (
+              <button
+                type="button"
+                onClick={remove}
+                disabled={busy}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
+              >
+                Remove email
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p role="status" className="mt-2 text-sm text-green-700">
+          {message}
+        </p>
+      )}
+    </div>
   );
 }

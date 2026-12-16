@@ -2,10 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { getApiBase, getAdminApiBase, getPathSegments } from "./api";
 import { AdminPage } from "./pages/AdminPage";
 import { SetupPage } from "./pages/SetupPage";
+import { ConfirmEmailPage, LoginLinkPage } from "./pages/LinkPages";
 import { UserPage } from "./pages/UserPage";
 import type { Participant } from "./types";
 
-const { clubSecret, view, setupToken } = getPathSegments();
+const { clubSecret, view, token } = getPathSegments();
 
 /** Shows the admin page only to a logged-in admin. */
 function AdminGate() {
@@ -82,10 +83,16 @@ function App() {
     );
   }
 
-  if (view === "setup" && setupToken) {
+  if (token) {
+    const pages = {
+      setup: SetupPage,
+      login: LoginLinkPage,
+      "confirm-email": ConfirmEmailPage,
+    } as const;
+    const Page = pages[view as keyof typeof pages];
     return (
       <>
-        <SetupPage apiBase={getApiBase()} token={setupToken} />
+        <Page apiBase={getApiBase()} token={token} />
         <Footer />
       </>
     );

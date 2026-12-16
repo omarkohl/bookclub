@@ -1,22 +1,31 @@
-export type View = "user" | "admin" | "setup";
+export type View = "user" | "admin" | "setup" | "login" | "confirm-email";
+
+/** Views reached through a one-time link: /{club}/{view}/{token}. */
+const tokenViews: View[] = ["setup", "login", "confirm-email"];
 
 /**
- * Parse the URL path: /{club}/, /{club}/admin/ or /{club}/setup/{token}.
+ * Parse the URL path: /{club}/, /{club}/admin/ or /{club}/{view}/{token}.
  */
 export function getPathSegments(): {
   clubSecret: string;
   view: View;
-  setupToken: string | null;
+  token: string | null;
 } {
   const parts = window.location.pathname.split("/").filter(Boolean);
   const clubSecret = parts[0] || "";
   if (parts[1] === "admin") {
-    return { clubSecret, view: "admin", setupToken: null };
+    return { clubSecret, view: "admin", token: null };
   }
-  if (parts[1] === "setup" && parts[2]) {
-    return { clubSecret, view: "setup", setupToken: parts[2] };
+  const view = tokenViews.find((v) => v === parts[1]);
+  if (view && parts[2]) {
+    return { clubSecret, view, token: parts[2] };
   }
-  return { clubSecret, view: "user", setupToken: null };
+  return { clubSecret, view: "user", token: null };
+}
+
+/** The club page path: /{club}/ */
+export function clubPath(): string {
+  return `/${getPathSegments().clubSecret}/`;
 }
 
 /**

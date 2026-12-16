@@ -11,11 +11,16 @@ type Settings struct {
 }
 
 type Participant struct {
-	ID          int       `json:"id"`
-	Name        string    `json:"name"`
-	HasPassword bool      `json:"has_password"`
-	IsAdmin     bool      `json:"is_admin"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	HasPassword bool   `json:"has_password"`
+	IsAdmin     bool   `json:"is_admin"`
+	// Email is the confirmed address. Only its owner and admins may see it.
+	Email string `json:"email,omitempty"`
+	// CanEmail is not stored: it is true when the participant has an address
+	// and email is configured, so that the login form can offer a link.
+	CanEmail  bool      `json:"can_email"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Book struct {

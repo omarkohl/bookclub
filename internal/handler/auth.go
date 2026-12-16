@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/model"
 	"github.com/omar/bookclub/internal/store"
 )
@@ -20,6 +21,12 @@ type auth struct {
 	setup *store.SetupTokenStore
 	lim   *limiter
 	cost  int
+	// Email: mailer is nil when email is off.
+	conf    *store.EmailConfirmationStore
+	lr      *store.LoginRequestStore
+	mailer  mail.Sender
+	baseURL string
+	club    string
 }
 
 // isSecure reports whether the request reached us over HTTPS (directly or via a proxy).
@@ -128,7 +135,7 @@ func (a *auth) requireAdmin(next http.Handler) http.Handler {
 
 // needsLoginMethod reports whether p must set a login method before logging in.
 func (a *auth) needsLoginMethod(p *model.Participant) (bool, error) {
-	if p.HasPassword {
+	if p.HasPassword || p.Email != "" {
 		return false, nil
 	}
 	if p.IsAdmin {
@@ -163,6 +170,11 @@ func (a *auth) register(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix str
 				return
 			}
 			writeError(w, http.StatusInternalServerError, "failed to get participant")
+			return
+		}
+		if !p.HasPassword && p.Email != "" {
+			// A confirmed address means: never log in by name only.
+			writeError(w, http.StatusUnauthorized, "email_login_required")
 			return
 		}
 		if p.HasPassword {
@@ -205,7 +217,7 @@ func (a *auth) register(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix str
 			writeError(w, http.StatusInternalServerError, "failed to create session")
 			return
 		}
-		writeJSON(w, http.StatusOK, p)
+		writeJSON(w, http.StatusOK, a.withCanEmail(p))
 	})
 
 	mux.HandleFunc("POST "+apiPrefix+"logout", func(w http.ResponseWriter, r *http.Request) {
@@ -234,9 +246,10 @@ func (a *auth) register(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix str
 			writeError(w, http.StatusInternalServerError, "failed to get participant")
 			return
 		}
-		writeJSON(w, http.StatusOK, p)
+		writeJSON(w, http.StatusOK, a.withCanEmail(p))
 	}))
 
+	a.registerEmailLoginRoutes(mux, adminMux, apiPrefix, adminPrefix)
 	a.registerPasswordRoutes(mux, adminMux, apiPrefix, adminPrefix)
 	a.registerSetupRoutes(mux, apiPrefix)
 	a.registerAdminRoleRoutes(adminMux, adminPrefix)
@@ -403,7 +416,7 @@ func (a *auth) registerSetupRoutes(mux *http.ServeMux, apiPrefix string) {
 			if list == nil {
 				list = []model.Participant{}
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"kind": "bootstrap", "participants": list})
+			writeJSON(w, http.StatusOK, map[string]any{"kind": "bootstrap", "participants": a.publicList(list)})
 			return
 		}
 		p, err := a.ps.GetByID(*pid)
@@ -411,7 +424,7 @@ func (a *auth) registerSetupRoutes(mux *http.ServeMux, apiPrefix string) {
 			writeError(w, http.StatusNotFound, "this link is not valid")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"kind": "reset", "participant": p})
+		writeJSON(w, http.StatusOK, map[string]any{"kind": "reset", "participant": a.publicList([]model.Participant{*p})[0]})
 	})
 
 	mux.HandleFunc("POST "+apiPrefix+"setup/{token}", func(w http.ResponseWriter, r *http.Request) {
@@ -501,8 +514,8 @@ func (a *auth) registerAdminRoleRoutes(adminMux *http.ServeMux, adminPrefix stri
 			writeError(w, http.StatusNotFound, "participant not found")
 			return
 		}
-		if req.IsAdmin && !p.HasPassword {
-			writeError(w, http.StatusBadRequest, "an admin needs a login method; ask them to set a password first")
+		if req.IsAdmin && !p.HasPassword && p.Email == "" {
+			writeError(w, http.StatusBadRequest, "an admin needs a login method; ask them to set a password or an email address first")
 			return
 		}
 		if !req.IsAdmin && p.IsAdmin && !a.otherAdminExists(w) {

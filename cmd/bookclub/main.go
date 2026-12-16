@@ -43,13 +43,18 @@ func main() {
 	}
 	logSetupLinkIfNoAdmin(db, baseURL, clubSecret)
 
-	go cleanupSessions(store.NewSessionStore(db))
+	go cleanup(db)
+
+	mailer := mailerFromEnv()
+	if mailer == nil {
+		warnEmailOnlyAdmins(db)
+	}
 
 	h := handler.New(db, handler.Config{
 		ClubSecret: clubSecret,
 		Version:    Version,
 		BuildDate:  BuildDate,
-		Mailer:     mailerFromEnv(),
+		Mailer:     mailer,
 		BaseURL:    baseURL,
 	})
 
@@ -120,13 +125,31 @@ func resetLogin(db *sql.DB, args []string, baseURL, clubSecret string) {
 	fmt.Printf("%s/%s/setup/%s\n", baseURL, clubSecret, token)
 }
 
-// cleanupSessions removes expired sessions every hour.
-func cleanupSessions(sess *store.SessionStore) {
+// cleanup removes expired sessions and old email tokens every hour.
+func cleanup(db *sql.DB) {
+	sess := store.NewSessionStore(db)
 	for range time.Tick(time.Hour) {
 		if n, err := sess.DeleteExpired(); err != nil {
 			log.Printf("session cleanup: %v", err)
 		} else if n > 0 {
 			log.Printf("session cleanup: removed %d expired sessions", n)
+		}
+		if err := store.DeleteOldEmailTokens(db); err != nil {
+			log.Printf("email token cleanup: %v", err)
+		}
+	}
+}
+
+// warnEmailOnlyAdmins logs admins who cannot log in while email is off.
+func warnEmailOnlyAdmins(db *sql.DB) {
+	list, err := store.NewParticipantStore(db).List()
+	if err != nil {
+		log.Printf("list participants: %v", err)
+		return
+	}
+	for _, p := range list {
+		if p.IsAdmin && !p.HasPassword && p.Email != "" {
+			log.Printf("warning: admin %q can log in only by email, but email is off. Run: bookclub reset-login --name %q", p.Name, p.Name)
 		}
 	}
 }
