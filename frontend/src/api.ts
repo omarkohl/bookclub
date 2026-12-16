@@ -1,7 +1,8 @@
-export type View = "user" | "admin" | "setup" | "login" | "confirm-email";
+export type View =
+  "user" | "admin" | "setup" | "login" | "confirm-email" | "unsubscribe";
 
 /** Views reached through a one-time link: /{club}/{view}/{token}. */
-const tokenViews: View[] = ["setup", "login", "confirm-email"];
+const tokenViews: View[] = ["setup", "login", "confirm-email", "unsubscribe"];
 
 /**
  * Parse the URL path: /{club}/, /{club}/admin/ or /{club}/{view}/{token}.

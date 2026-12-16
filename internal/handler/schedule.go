@@ -75,7 +75,7 @@ func registerScheduleRoutes(adminMux *http.ServeMux, adminPrefix string, ss *sto
 			writeError(w, http.StatusBadRequest, "the deadline of this phase has passed; move or clear it first")
 			return
 		}
-		if _, err := ss.SetPhase(req.Phase); err != nil {
+		if _, err := ss.SetPhase(req.Phase, now()); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to set phase")
 			return
 		}

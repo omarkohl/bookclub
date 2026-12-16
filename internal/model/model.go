@@ -82,3 +82,38 @@ type ParticipantStat struct {
 	CreditsUsed   int    `json:"credits_used"`
 	HasNomination bool   `json:"has_nomination"`
 }
+
+// Kinds of reminder emails.
+const (
+	NotifyNominatingStarted  = "nominating_started"
+	NotifyNominatingReminder = "nominating_reminder"
+	NotifyVotingStarted      = "voting_started"
+	NotifyVotingReminder     = "voting_reminder"
+	NotifyRevealed           = "revealed"
+)
+
+// NotificationKinds lists the reminder emails and whether each is on by
+// default. Members can turn each one on or off.
+var NotificationKinds = []NotificationPref{
+	{Kind: NotifyNominatingStarted, Enabled: true},
+	{Kind: NotifyNominatingReminder, Enabled: false},
+	{Kind: NotifyVotingStarted, Enabled: true},
+	{Kind: NotifyVotingReminder, Enabled: true},
+	{Kind: NotifyRevealed, Enabled: true},
+}
+
+// NotificationPref says whether a participant gets one kind of email.
+type NotificationPref struct {
+	Kind    string `json:"kind"`
+	Enabled bool   `json:"enabled"`
+}
+
+// NotificationDefault returns the default of a kind and whether the kind exists.
+func NotificationDefault(kind string) (enabled, ok bool) {
+	for _, k := range NotificationKinds {
+		if k.Kind == kind {
+			return k.Enabled, true
+		}
+	}
+	return false, false
+}

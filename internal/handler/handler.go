@@ -285,6 +285,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 	})
 
 	registerScheduleRoutes(adminMux, adminPrefix, ss, present, cfg.Now)
+	registerNotificationRoutes(mux, apiPrefix, sess, store.NewNotificationStore(db))
 
 	// Admin API: preview credit budget change.
 	adminMux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {

@@ -54,7 +54,13 @@ func main() {
 		warnEmailOnlyAdmins(db)
 	}
 
-	go scheduler.New(db, time.Now).Run(context.Background())
+	tz := defaultTimezone()
+	go scheduler.New(db, scheduler.Config{
+		Mailer:          mailer,
+		BaseURL:         baseURL,
+		Club:            clubSecret,
+		DefaultTimezone: tz,
+	}).Run(context.Background())
 
 	h := handler.New(db, handler.Config{
 		ClubSecret:      clubSecret,
@@ -62,7 +68,7 @@ func main() {
 		BuildDate:       BuildDate,
 		Mailer:          mailer,
 		BaseURL:         baseURL,
-		DefaultTimezone: defaultTimezone(),
+		DefaultTimezone: tz,
 	})
 
 	addr := fmt.Sprintf(":%s", port)
