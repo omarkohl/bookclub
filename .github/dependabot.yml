@@ -37,11 +37,6 @@ updates:
         patterns:
           - "*"
     ignore:
-      # eslint-plugin-react not yet compatible with eslint 10 (issue #19)
-      - dependency-name: "eslint"
-        versions: [">= 10"]
-      - dependency-name: "@eslint/js"
-        versions: [">= 10"]
       # typescript-eslint not yet compatible with typescript 7 (issue #45)
       - dependency-name: "typescript"
         versions: [">= 7"]
