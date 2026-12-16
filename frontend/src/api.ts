@@ -35,3 +35,21 @@ export function getAdminApiBase(): string {
   const { clubSecret, adminSecret } = getPathSegments();
   return `/api/${clubSecret}/admin/${adminSecret}`;
 }
+
+/** Event sent when the server says the session is missing or expired. */
+export const UNAUTHORIZED_EVENT = "bookclub:unauthorized";
+
+/**
+ * fetch for endpoints that need a session. On 401 it tells the app to show
+ * the login screen again.
+ */
+export async function apiFetch(
+  input: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const res = await fetch(input, init);
+  if (res.status === 401) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+  return res;
+}

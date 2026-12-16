@@ -74,3 +74,32 @@ async function waitForServer(url: string, timeoutMs: number): Promise<void> {
   }
   throw new Error(`Server at ${url} did not start within ${timeoutMs}ms`);
 }
+
+const sessionCookies = new Map<string, string>();
+
+/**
+ * fetch against the user API as a given participant. Logs in once per
+ * (server, participant) and sends the session cookie.
+ */
+export async function userFetch(
+  server: TestServer,
+  participantId: number,
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const key = `${server.url}#${participantId}`;
+  let cookie = sessionCookies.get(key);
+  if (!cookie) {
+    const res = await fetch(`${server.apiBase}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ participant_id: participantId }),
+    });
+    if (!res.ok) throw new Error(`login as ${participantId}: ${res.status}`);
+    cookie = (res.headers.get("set-cookie") ?? "").split(";")[0];
+    sessionCookies.set(key, cookie);
+  }
+  const headers = new Headers(init.headers);
+  headers.set("Cookie", cookie);
+  return fetch(`${server.apiBase}${path}`, { ...init, headers });
+}
