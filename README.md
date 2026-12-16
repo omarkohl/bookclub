@@ -103,6 +103,8 @@ Use **Send test email** in the admin UI to check the settings.
 
 With email on, members can add an email address in **Account** and then log in with a link sent by email. If they open the link on another device (e.g. their phone), it shows a code to enter on the device where they started. Email addresses are visible only to their owner and to admins.
 
+Members with an address also get reminder emails: when a phase starts, and 24 hours before a deadline if they have not nominated or have credits left. Each member chooses which ones in **Account**; every email has an unsubscribe link.
+
 The club secret forms the URL — pick something unguessable. Members select their name to log in; members with a password must also enter it, and members with an email address log in with a link (or their password). The admin can require a password for everyone.
 
 ## Development

@@ -2,7 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { getApiBase, getAdminApiBase, getPathSegments } from "./api";
 import { AdminPage } from "./pages/AdminPage";
 import { SetupPage } from "./pages/SetupPage";
-import { ConfirmEmailPage, LoginLinkPage } from "./pages/LinkPages";
+import {
+  ConfirmEmailPage,
+  LoginLinkPage,
+  UnsubscribePage,
+} from "./pages/LinkPages";
 import { UserPage } from "./pages/UserPage";
 import type { Participant } from "./types";
 
@@ -88,6 +92,7 @@ function App() {
       setup: SetupPage,
       login: LoginLinkPage,
       "confirm-email": ConfirmEmailPage,
+      unsubscribe: UnsubscribePage,
     } as const;
     const Page = pages[view as keyof typeof pages];
     return (

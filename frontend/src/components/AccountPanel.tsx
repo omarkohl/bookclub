@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api";
 import type { Participant } from "../types";
+import { NotificationSettings } from "./NotificationSettings";
 
 const inputClass =
   "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2";
@@ -251,6 +252,7 @@ function EmailSection({
           {message}
         </p>
       )}
+      {emailEnabled && me.email && <NotificationSettings apiBase={apiBase} />}
     </div>
   );
 }

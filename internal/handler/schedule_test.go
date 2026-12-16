@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -67,7 +68,7 @@ func adminSettings(t *testing.T, srv *httptest.Server) model.Settings {
 
 func tick(t *testing.T, db *sql.DB, clock *fakeClock) {
 	t.Helper()
-	if err := scheduler.New(db, clock.Now).Tick(); err != nil {
+	if err := scheduler.New(db, scheduler.Config{Now: clock.Now}).Tick(context.Background()); err != nil {
 		t.Fatalf("tick: %v", err)
 	}
 }

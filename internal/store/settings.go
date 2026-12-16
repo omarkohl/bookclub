@@ -49,7 +49,7 @@ func (s *SettingsStore) Update(settings *model.Settings) error {
 
 // SetPhase moves the club to a phase and records the change. Setting the
 // current phase again changes nothing and returns changed=false.
-func (s *SettingsStore) SetPhase(phase string) (changed bool, err error) {
+func (s *SettingsStore) SetPhase(phase string, now time.Time) (changed bool, err error) {
 	if !model.ValidPhase(phase) {
 		return false, fmt.Errorf("invalid phase %q", phase)
 	}
@@ -58,7 +58,7 @@ func (s *SettingsStore) SetPhase(phase string) (changed bool, err error) {
 		return false, fmt.Errorf("begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	changed, err = setPhaseTx(tx, phase, "phase != ?", phase)
+	changed, err = setPhaseTx(tx, phase, now, "phase != ?", phase)
 	if err != nil || !changed {
 		return false, err
 	}
@@ -66,8 +66,10 @@ func (s *SettingsStore) SetPhase(phase string) (changed bool, err error) {
 }
 
 // setPhaseTx moves to phase if the condition holds. The deadline of the
-// phase that ends is cleared. The change is recorded.
-func setPhaseTx(tx *sql.Tx, phase, cond string, args ...any) (bool, error) {
+// phase that ends is cleared. The change is recorded; notify marks it as
+// a real change (not the initial row from a migration), so that members
+// get an email about it.
+func setPhaseTx(tx *sql.Tx, phase string, now time.Time, cond string, args ...any) (bool, error) {
 	// In SET, "phase" still means the old phase.
 	res, err := tx.Exec(`UPDATE settings SET phase = ?,
 			nominating_deadline = CASE WHEN phase = 'nominating' THEN NULL ELSE nominating_deadline END,
@@ -79,7 +81,7 @@ func setPhaseTx(tx *sql.Tx, phase, cond string, args ...any) (bool, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return false, nil
 	}
-	if _, err := tx.Exec("INSERT INTO phase_changes (phase, changed_at) VALUES (?, ?)", phase, time.Now().Unix()); err != nil {
+	if _, err := tx.Exec("INSERT INTO phase_changes (phase, changed_at, notify) VALUES (?, ?, 1)", phase, now.Unix()); err != nil {
 		return false, fmt.Errorf("record phase change: %w", err)
 	}
 	return true, nil
@@ -99,7 +101,7 @@ func (s *SettingsStore) AdvanceDue(now time.Time) ([]string, error) {
 		{model.PhaseVoting, model.PhaseRevealed, "voting_deadline"},
 	}
 	for _, st := range steps {
-		changed, err := setPhaseTx(tx, st.to, "phase = ? AND "+st.deadline+" <= ?", st.from, now.Unix())
+		changed, err := setPhaseTx(tx, st.to, now, "phase = ? AND "+st.deadline+" <= ?", st.from, now.Unix())
 		if err != nil {
 			return nil, err
 		}

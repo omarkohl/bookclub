@@ -92,6 +92,23 @@ Like the Claude login: by default only the browser that asked is logged in.
    - Other device B: the answer is a 6-digit code; B stays logged out. A enters the code (`POST /login/email/code`, needs A's binding cookie). 5 wrong codes end the request. B can choose "Log in on this device instead" (`POST /login/link/{token}/here`).
 3. Limits: 1 login email per participant per 60 s, 10 per hour. A new request ends older ones. Only hashes of the token, the binding value and the code are stored.
 
+#### Reminder emails
+
+Sent by the background job (every minute), only to confirmed addresses and only while email is on.
+
+| Kind | When | To | Default |
+|---|---|---|---|
+| `nominating_started` | 5 min after the phase became Nominating | everyone | on |
+| `nominating_reminder` | 24 h before the nominating deadline | members without a nomination | off |
+| `voting_started` | 5 min after the phase became Voting | everyone (with own credits used) | on |
+| `voting_reminder` | 24 h before the voting deadline | members with credits left | on |
+| `revealed` | 5 min after the phase became Revealed | everyone (no results in the email) | on |
+
+- The 5 minutes let an admin undo a mistake: only the latest phase change counts, so an email about a phase that changed again is skipped. Emails about phase changes older than 24 h are not sent (e.g. when email is turned on later). The initial phase of a new or migrated club sends nothing.
+- `notifications_sent` (phase change, kind, participant) makes sending idempotent across restarts. A failed email is tried again on the next tick, at most 3 times.
+- Members turn each kind on or off in the Account panel (`GET`/`PUT /notifications`). Login and confirmation emails cannot be turned off.
+- Every reminder has an unsubscribe link `/{club}/unsubscribe/{participant}.{kind}.{hmac}` (HMAC-SHA256 with a random key from `app_secrets`, no login needed) and `List-Unsubscribe` / `List-Unsubscribe-Post` headers for one-click unsubscribe (`POST /api/{club}/unsubscribe/{token}`).
+
 If email is turned off, participants who have only an address cannot log in; the server logs a warning for such admins. Use `bookclub reset-login` to give them a password.
 
 ### Documented Limitations
@@ -153,6 +170,13 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 **phase_changes** — one row per phase change (the first row is made by the migration)
 - `id` (integer, PK) — `phase_change_id` in settings responses; seeds per-round things
 - `phase` (text), `changed_at` (integer, Unix seconds)
+- `notify` (boolean) — false for the initial row of a migration, so it sends no email
+
+**notifications_sent** — PK `(phase_change_id, kind, participant_id)`, `attempts`, `sent_at` (nullable)
+
+**notification_prefs** — PK `(participant_id, kind)`, `enabled`; a missing row means the default of the kind
+
+**app_secrets** — `name` (PK), `value`; e.g. the key that signs unsubscribe links
 
 **sessions**
 - `token_hash` (text, PK) — SHA-256 of the cookie token

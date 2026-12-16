@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/omar/bookclub/internal/model"
 	"github.com/omar/bookclub/internal/store"
@@ -55,7 +56,7 @@ func TestSettingsStore_SetPhase(t *testing.T) {
 	ss := store.NewSettingsStore(db)
 	before, _ := ss.Get()
 
-	changed, err := ss.SetPhase("voting")
+	changed, err := ss.SetPhase("voting", time.Now())
 	if err != nil || !changed {
 		t.Fatalf("SetPhase: changed=%v err=%v", changed, err)
 	}
@@ -63,10 +64,10 @@ func TestSettingsStore_SetPhase(t *testing.T) {
 	if s.Phase != "voting" || s.PhaseChangeID <= before.PhaseChangeID {
 		t.Errorf("expected voting with new id, got %q %d", s.Phase, s.PhaseChangeID)
 	}
-	if changed, _ := ss.SetPhase("voting"); changed {
+	if changed, _ := ss.SetPhase("voting", time.Now()); changed {
 		t.Error("same phase must not count as a change")
 	}
-	if _, err := ss.SetPhase("open"); err == nil {
+	if _, err := ss.SetPhase("open", time.Now()); err == nil {
 		t.Error("expected error for invalid phase")
 	}
 }
