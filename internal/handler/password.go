@@ -7,12 +7,11 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
-
-	"github.com/omar/bookclub/internal/store"
 )
 
 const (
-	bcryptCost        = 12
+	// DefaultBcryptCost is used when Config.BcryptCost is 0.
+	DefaultBcryptCost = 12
 	minPasswordLength = 8
 	// bcrypt ignores bytes after 72; reject longer passwords instead of truncating silently.
 	maxPasswordBytes = 72
@@ -32,8 +31,8 @@ func validatePassword(pw string) string {
 	return ""
 }
 
-func hashPassword(pw string) (string, error) {
-	h, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost)
+func hashPassword(pw string, cost int) (string, error) {
+	h, err := bcrypt.GenerateFromPassword([]byte(pw), cost)
 	return string(h), err
 }
 
@@ -73,114 +72,4 @@ func (l *limiter) check(participantID int, hash, pw string) (bool, error) {
 func writeLockedOut(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "60")
 	writeError(w, http.StatusTooManyRequests, "locked_out")
-}
-
-func registerPasswordRoutes(mux *http.ServeMux, apiPrefix, adminPrefix string, ps *store.ParticipantStore, ss *store.SettingsStore, sess *store.SessionStore, lim *limiter) {
-	// Set or change own password.
-	mux.HandleFunc("PUT "+apiPrefix+"password", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
-		var req struct {
-			CurrentPassword string `json:"current_password"`
-			NewPassword     string `json:"new_password"`
-		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
-		if msg := validatePassword(req.NewPassword); msg != "" {
-			writeError(w, http.StatusBadRequest, msg)
-			return
-		}
-		hash, err := ps.PasswordHash(pid)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to get participant")
-			return
-		}
-		if hash != "" {
-			ok, err := lim.check(pid, hash, req.CurrentPassword)
-			if errors.Is(err, errLockedOut) {
-				writeLockedOut(w)
-				return
-			}
-			if !ok {
-				writeError(w, http.StatusForbidden, "invalid_password")
-				return
-			}
-		}
-		newHash, err := hashPassword(req.NewPassword)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to hash password")
-			return
-		}
-		if err := ps.SetPasswordHash(pid, newHash); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to save password")
-			return
-		}
-		// Someone who knew the old password must not stay logged in.
-		if err := sess.DeleteOthers(pid, sessionToken(r)); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to end other sessions")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	// Remove own password.
-	mux.HandleFunc("DELETE "+apiPrefix+"password", requireUser(sess, func(w http.ResponseWriter, r *http.Request, pid int) {
-		var req struct {
-			CurrentPassword string `json:"current_password"`
-		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
-		hash, err := ps.PasswordHash(pid)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to get participant")
-			return
-		}
-		if hash == "" {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		ok, err := lim.check(pid, hash, req.CurrentPassword)
-		if errors.Is(err, errLockedOut) {
-			writeLockedOut(w)
-			return
-		}
-		if !ok {
-			writeError(w, http.StatusForbidden, "invalid_password")
-			return
-		}
-		settings, err := ss.Get()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to get settings")
-			return
-		}
-		if settings.RequireLoginMethod {
-			writeError(w, http.StatusBadRequest, "a login method is required; you cannot remove your only one")
-			return
-		}
-		if err := ps.SetPasswordHash(pid, ""); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to remove password")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	// Admin: clear a participant's password and end their sessions (account recovery).
-	mux.HandleFunc("POST "+adminPrefix+"participants/{id}/clear-password", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := parseIDFromPath(r.PathValue("id"), "")
-		if !ok {
-			writeError(w, http.StatusBadRequest, "invalid participant ID")
-			return
-		}
-		if err := ps.SetPasswordHash(id, ""); err != nil {
-			writeError(w, http.StatusNotFound, "participant not found")
-			return
-		}
-		if err := sess.DeleteByParticipant(id); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to end sessions")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
 }

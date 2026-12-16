@@ -1,12 +1,12 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, openAdminPage } from "./helpers";
 
 let server: TestServer;
 
 test.beforeAll(async () => {
   server = await startServer({ port: 18910 });
   for (const name of ["Alice", "Bob"]) {
-    await fetch(`${server.adminApiBase}/participants`, {
+    await server.adminFetch(`${server.adminApiBase}/participants`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name }),
@@ -42,11 +42,12 @@ test.describe("Passwords", () => {
 
   test("admin requires a password; user without one sets it at login", async ({
     page,
+    browser,
   }) => {
-    await page.goto(server.adminUrl);
-    await page.getByLabel("Require a password for everyone").click();
+    const adminPage = await openAdminPage(browser, server);
+    await adminPage.getByLabel("Require a password for everyone").click();
     await expect(
-      page.getByLabel("Require a password for everyone"),
+      adminPage.getByLabel("Require a password for everyone"),
     ).toBeChecked();
 
     await page.goto(server.clubUrl);
@@ -57,16 +58,18 @@ test.describe("Passwords", () => {
     await expect(page.getByRole("button", { name: "Logout" })).toBeVisible();
   });
 
-  test("admin clears a password", async ({ page }) => {
-    await page.goto(server.adminUrl);
-    await page.getByLabel("Require a password for everyone").click();
+  test("admin clears a password", async ({ page, browser }) => {
+    const adminPage = await openAdminPage(browser, server);
+    await adminPage.getByLabel("Require a password for everyone").click();
     await expect(
-      page.getByLabel("Require a password for everyone"),
+      adminPage.getByLabel("Require a password for everyone"),
     ).not.toBeChecked();
-    page.on("dialog", (d) => d.accept());
-    await page.getByRole("button", { name: "Clear password of Alice" }).click();
+    adminPage.on("dialog", (d) => d.accept());
+    await adminPage
+      .getByRole("button", { name: "Clear password of Alice" })
+      .click();
     await expect(
-      page.getByRole("button", { name: "Clear password of Alice" }),
+      adminPage.getByRole("button", { name: "Clear password of Alice" }),
     ).not.toBeVisible();
 
     await page.goto(server.clubUrl);

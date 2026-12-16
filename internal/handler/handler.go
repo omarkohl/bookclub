@@ -40,16 +40,38 @@ func parseIDFromPath(path, prefix string) (int, bool) {
 //go:embed all:frontend
 var Static embed.FS
 
+// Config configures the HTTP handler.
+type Config struct {
+	ClubSecret string
+	Version    string
+	BuildDate  string
+	// BcryptCost for password hashes; 0 means DefaultBcryptCost.
+	BcryptCost int
+}
+
 // New creates the root HTTP handler with API routes and SPA serving.
-func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Handler {
+func New(db *sql.DB, cfg Config) http.Handler {
+	clubSecret, version, buildDate := cfg.ClubSecret, cfg.Version, cfg.BuildDate
+	if cfg.BcryptCost == 0 {
+		cfg.BcryptCost = DefaultBcryptCost
+	}
 	mux := http.NewServeMux()
+	// Admin routes live on their own mux behind requireAdmin.
+	adminMux := http.NewServeMux()
 
 	ps := store.NewParticipantStore(db)
 	ss := store.NewSettingsStore(db)
 	bs := store.NewBookStore(db)
 	vs := store.NewVoteStore(db)
 	sess := store.NewSessionStore(db)
-	lim := newLimiter()
+	a := &auth{
+		ps:    ps,
+		ss:    ss,
+		sess:  sess,
+		setup: store.NewSetupTokenStore(db),
+		lim:   newLimiter(),
+		cost:  cfg.BcryptCost,
+	}
 
 	// Public version endpoint.
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -61,11 +83,10 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 
 	// API routes.
 	apiPrefix := "/api/" + clubSecret + "/"
-	adminPrefix := apiPrefix + "admin/" + adminSecret + "/"
+	adminPrefix := apiPrefix + "admin/"
+	mux.Handle(adminPrefix, a.requireAdmin(adminMux))
 
-	registerPasswordRoutes(mux, apiPrefix, adminPrefix, ps, ss, sess, lim)
-
-	registerAuthRoutes(mux, apiPrefix, ps, ss, sess, lim)
+	a.register(mux, adminMux, apiPrefix, adminPrefix)
 
 	mux.HandleFunc(apiPrefix+"health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -90,7 +111,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: CRUD participants.
-	mux.HandleFunc(adminPrefix+"participants", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"participants", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			participants, err := ps.List()
@@ -134,7 +155,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		}
 	})
 
-	mux.HandleFunc(adminPrefix+"participants/", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"participants/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -142,6 +163,9 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 		id, ok := parseIDFromPath(r.URL.Path, adminPrefix+"participants/")
 		if !ok {
 			writeError(w, http.StatusBadRequest, "invalid participant ID")
+			return
+		}
+		if p, err := ps.GetByID(id); err == nil && p.IsAdmin && !a.otherAdminExists(w) {
 			return
 		}
 		err := ps.Delete(id)
@@ -157,7 +181,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: settings.
-	mux.HandleFunc(adminPrefix+"settings", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"settings", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			s, err := ss.Get()
@@ -209,7 +233,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: preview credit budget change.
-	mux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -495,7 +519,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	}))
 
 	// Admin API: add a book to the backlog.
-	mux.HandleFunc("POST "+adminPrefix+"backlog", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc("POST "+adminPrefix+"backlog", func(w http.ResponseWriter, r *http.Request) {
 		addToBacklog(w, r, bs)
 	})
 
@@ -612,7 +636,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	}))
 
 	// Admin API: participant stats (credits used, nomination status).
-	mux.HandleFunc(adminPrefix+"participant-stats", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"participant-stats", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
@@ -651,7 +675,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: books (all).
-	mux.HandleFunc(adminPrefix+"books", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"books", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			books, err := bs.ListAll()
@@ -669,7 +693,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	})
 
 	// Admin API: book operations (delete, move-to-backlog, nominate-for-user).
-	mux.HandleFunc(adminPrefix+"books/", func(w http.ResponseWriter, r *http.Request) {
+	adminMux.HandleFunc(adminPrefix+"books/", func(w http.ResponseWriter, r *http.Request) {
 		// Handle /books/nominate-for-user
 		if strings.HasSuffix(r.URL.Path, "/nominate-for-user") {
 			if r.Method != http.MethodPost {

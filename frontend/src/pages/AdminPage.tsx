@@ -75,6 +75,26 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
+  const setAdminMutation = useMutation({
+    mutationFn: async ({ id, isAdmin }: { id: number; isAdmin: boolean }) => {
+      const res = await fetch(`${apiBase}/participants/${id}/admin`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_admin: isAdmin }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to change admin rights");
+      }
+    },
+    onSuccess: () => {
+      setError("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
   const clearPasswordMutation = useMutation({
     mutationFn: async (id: number) => {
       const res = await fetch(`${apiBase}/participants/${id}/clear-password`, {
@@ -354,7 +374,15 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-bold tracking-tight">Book Club Admin</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight">Book Club Admin</h1>
+        <a
+          href="../"
+          className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200"
+        >
+          Back to club
+        </a>
+      </div>
 
       {settings && (
         <section className="mt-8">
@@ -551,8 +579,28 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 key={p.id}
                 className="flex items-center justify-between px-4 py-3"
               >
-                <span className="text-sm font-medium">{p.name}</span>
+                <span className="text-sm font-medium">
+                  {p.name}
+                  {p.is_admin && (
+                    <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">
+                      admin
+                    </span>
+                  )}
+                </span>
                 <span className="flex items-center gap-1">
+                  <button
+                    onClick={() =>
+                      setAdminMutation.mutate({
+                        id: p.id,
+                        isAdmin: !p.is_admin,
+                      })
+                    }
+                    disabled={setAdminMutation.isPending}
+                    aria-label={`${p.is_admin ? "Remove admin rights of" : "Make admin"} ${p.name}`}
+                    className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    {p.is_admin ? "Remove admin" : "Make admin"}
+                  </button>
                   {p.has_password && (
                     <button
                       onClick={() => {
