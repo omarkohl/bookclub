@@ -17,7 +17,7 @@ export interface TestServer {
   adminApiBase: string;
   /** One-time link to create the first admin (used up unless bootstrap: false). */
   setupUrl: string;
-  /** Session cookie ("name=value") of the bootstrap admin "Admin". */
+  /** Session cookie ("name=value") of the bootstrap admin. */
   adminCookie: string;
   /** fetch with the admin's session cookie. */
   adminFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -46,6 +46,8 @@ export async function startServer(
     bootstrap?: boolean;
     /** Start a fake SMTP server and turn email on. */
     smtp?: boolean;
+    /** Name of the bootstrap admin (default ADMIN_NAME). */
+    adminName?: string;
   } = {},
 ): Promise<TestServer> {
   const clubSecret = opts.clubSecret ?? "testclub";
@@ -101,7 +103,10 @@ export async function startServer(
     const res = await fetch(`${apiBase}/setup/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: ADMIN_NAME, password: ADMIN_PASSWORD }),
+      body: JSON.stringify({
+        name: opts.adminName ?? ADMIN_NAME,
+        password: ADMIN_PASSWORD,
+      }),
     });
     if (!res.ok) throw new Error(`bootstrap admin: ${res.status}`);
     adminCookie = (res.headers.get("set-cookie") ?? "").split(";")[0];

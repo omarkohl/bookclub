@@ -11,6 +11,13 @@ A self-hosted book club voting app. Members nominate books and vote using [quadr
 
 See [docs/design.md](docs/design.md) for the full design document.
 
+| Vote | Results | Admin | Login (German) |
+|---|---|---|---|
+| <img src="docs/screenshots/voting.png" alt="A member spreads 100 credits over the nominated books" width="200"> | <img src="docs/screenshots/results.png" alt="Results with the credits each member gave the winner" width="200"> | <img src="docs/screenshots/admin.png" alt="The admin sets the phase and deadlines and sees who has not voted" width="200"> | <img src="docs/screenshots/login.png" alt="The German login page with password or email link" width="200"> |
+| Spread your credits. A book gets the square root of each member's credits. | Middlemarch wins with √49 + √36 + √25 + √25 + √16 = 27. | Phases with deadlines and a time zone. See who has not voted or nominated. | Log in by name, password or email link. English and German. |
+
+The screenshots come from `npm run screenshots` in `frontend/` (after `make build`).
+
 ## Installation
 
 ### Docker Compose (recommended)
