@@ -47,7 +47,7 @@ Access is controlled via secret URL path segments:
 - **Club access:** `example.com/{club_secret}/`
 - **Admin access:** `example.com/{club_secret}/admin/` with a session of an admin participant
 
-Admins are participants with `is_admin` — they nominate and vote like anyone else. There can be several admins. An admin must have a login method (a password), so promoting a participant without one is refused, and an admin cannot remove their password. Nobody can clear the password of an admin in the UI, and login never lets an admin without a password set one, because anyone with the club link could then become admin; use `bookclub reset-login`. The last admin cannot be demoted or deleted.
+Admins are participants with `is_admin` — they nominate and vote like anyone else. There can be several admins. An admin must have a login method (a password or a confirmed email address), so promoting a participant without one is refused, and nobody can remove the only one of an admin in the UI. Login never lets an admin without a login method set a password, because anyone with the club link could then become admin; use `bookclub reset-login`. The last admin cannot be demoted or deleted.
 
 ### Sessions
 
@@ -66,16 +66,38 @@ Passwords are optional. Each participant can set, change or remove their own pas
 - A participant with a password must send it at login (`password_required`). Wrong passwords answer `invalid_password`. After 5 failures the participant is locked out for 1 minute (429 `locked_out`, in memory).
 - Changing the password ends all other sessions of the participant.
 - Admin setting **require login method**: participants without a password must set one at login (`setup_required`, then send `new_password`). They cannot remove their only login method while it is on.
-- The admin can clear a participant's password (not that of an admin). This also ends all of their sessions.
+- The admin can clear a participant's password (not the only login method of an admin). This also ends all of their sessions.
 
 ### Email
 
 Email is optional. It is on when `BOOKCLUB_SMTP_HOST` is set (SMTP only, no provider APIs); then `BOOKCLUB_BASE_URL` is required, because emails need absolute links and the `Host` header must not be trusted. Settings responses carry `email_enabled` so the UI can hide email features. Admins can send a test email (`POST /admin/test-email`); SMTP errors are shown to the admin. Emails have a plain text and a simple HTML part, no images, no tracking.
 
+#### Email addresses
+
+- Optional, at most one per participant, unique across participants (trimmed, lower-case).
+- A participant sets their own address in the Account panel (`PUT /email`). It becomes active only after they open the confirmation link (`/{club}/confirm-email/{token}`, 24 h); the old address stays active until then. An address in use by someone else is refused with a generic error that does not name the owner.
+- An admin sets an address directly, without confirmation (`PUT /admin/participants/{id}/email`). An empty address removes it and ends all sessions of the participant (account recovery).
+- Privacy: addresses go only to their owner (`/me`) and to admins. The public participant list carries only `can_email` (address set and email on).
+- A participant with an address can never log in by name only (`email_login_required`). An address counts as a login method.
+- Changing or removing an address ends pending magic links and pending confirmations. Clearing the password (admin or `reset-login`) also ends pending confirmations: an intruder must not regain access with a link they asked for earlier.
+- A password cannot be removed while email is off if the only other login method is the address.
+
+#### Magic link login
+
+Like the Claude login: by default only the browser that asked is logged in.
+
+1. Browser A: `POST /login/email {participant_id}`. The server mails a link `/{club}/login/{token}` (15 min, single use) and sets a binding cookie `bookclub_login_binding` (`HttpOnly`, `SameSite=Lax`) in A. A waits, polls `/me`, and offers a code field.
+2. The link page POSTs `/login/link/{token}` (a GET never logs in, so email scanners cannot use the link).
+   - Same browser (binding cookie matches): logged in.
+   - Other device B: the answer is a 6-digit code; B stays logged out. A enters the code (`POST /login/email/code`, needs A's binding cookie). 5 wrong codes end the request. B can choose "Log in on this device instead" (`POST /login/link/{token}/here`).
+3. Limits: 1 login email per participant per 60 s, 10 per hour. A new request ends older ones. Only hashes of the token, the binding value and the code are stored.
+
+If email is turned off, participants who have only an address cannot log in; the server logs a warning for such admins. Use `bookclub reset-login` to give them a password.
+
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.
-- Anyone with the club URL can log in as any participant who has no password by selecting their name.
+- Anyone with the club URL can log in as any participant who has no password and no email address by selecting their name.
 - The admin can peek at results by toggling to "revealed" and back — this is by design for a small trusted group.
 
 ## Data Model (SQLite)
@@ -96,6 +118,7 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `name` (text, unique, max 100 chars)
 - `password_hash` (text, nullable) — bcrypt
 - `is_admin` (boolean, default: false)
+- `email` (text, nullable, unique) — confirmed address, lower-case
 - `created_at` (timestamp)
 
 **books**
@@ -118,6 +141,12 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `token_hash` (text, PK)
 - `participant_id` (FK → participants, nullable, ON DELETE CASCADE) — NULL = bootstrap link for the first admin; set = reset link for that participant
 - `expires_at` (integer, Unix seconds)
+
+**email_confirmations** — pending address changes
+- `token_hash` (text, PK), `participant_id` (FK, CASCADE), `email`, `expires_at` (Unix seconds)
+
+**login_requests** — magic link logins; kept 1 hour for rate limits
+- `id` (PK), `participant_id` (FK, CASCADE), `token_hash` (unique), `binding_hash`, `code_hash` (nullable), `attempts`, `used`, `created_at`, `expires_at` (Unix seconds)
 
 **sessions**
 - `token_hash` (text, PK) — SHA-256 of the cookie token

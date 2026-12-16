@@ -87,6 +87,7 @@ func ResetLogin(db *sql.DB, name string, makeAdmin bool) (string, error) {
 		{"UPDATE participants SET password_hash = NULL WHERE id = ?", []any{id}},
 		{"DELETE FROM sessions WHERE participant_id = ?", []any{id}},
 		{"DELETE FROM setup_tokens WHERE participant_id = ?", []any{id}},
+		{"DELETE FROM email_confirmations WHERE participant_id = ?", []any{id}},
 		{"INSERT INTO setup_tokens (token_hash, participant_id, expires_at) VALUES (?, ?, ?)",
 			[]any{HashToken(token), id, time.Now().Add(ResetLinkTTL).Unix()}},
 	}

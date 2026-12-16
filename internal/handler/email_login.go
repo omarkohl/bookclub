@@ -1,0 +1,378 @@
+package handler
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"html"
+	"log"
+	"math/big"
+	"net/http"
+	netmail "net/mail"
+
+	"github.com/omar/bookclub/internal/mail"
+	"github.com/omar/bookclub/internal/model"
+	"github.com/omar/bookclub/internal/store"
+)
+
+// bindingCookie identifies the browser that asked for a magic link.
+const bindingCookie = "bookclub_login_binding"
+
+func setBindingCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     bindingCookie,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   isSecure(r),
+		// Lax: the link from the email client must carry the cookie.
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func bindingValue(r *http.Request) string {
+	c, err := r.Cookie(bindingCookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// withCanEmail fills the computed CanEmail field.
+func (a *auth) withCanEmail(p *model.Participant) *model.Participant {
+	p.CanEmail = p.Email != "" && a.mailer != nil
+	return p
+}
+
+// publicList hides email addresses: everyone with the club link can see it.
+func (a *auth) publicList(list []model.Participant) []model.Participant {
+	for i := range list {
+		a.withCanEmail(&list[i])
+		list[i].Email = ""
+	}
+	return list
+}
+
+// adminList shows email addresses.
+func (a *auth) adminList(list []model.Participant) []model.Participant {
+	for i := range list {
+		a.withCanEmail(&list[i])
+	}
+	return list
+}
+
+// parseEmail returns the normalized address, or "" if it is not a plain address.
+func parseEmail(s string) string {
+	addr := store.NormalizeEmail(s)
+	parsed, err := netmail.ParseAddress(addr)
+	if err != nil || parsed.Address != addr || parsed.Name != "" {
+		return ""
+	}
+	return addr
+}
+
+// sendLink sends an email with one link. It writes 502 and returns false on failure.
+func (a *auth) sendLink(w http.ResponseWriter, r *http.Request, to, subject, intro, link, outro string) bool {
+	err := a.mailer.Send(r.Context(), mail.Message{
+		To:      to,
+		Subject: subject,
+		Text:    fmt.Sprintf("%s\n\n%s\n\n%s\n", intro, link, outro),
+		HTML: fmt.Sprintf(`<p>%s</p><p><a href="%s">%s</a></p><p>%s</p>`,
+			html.EscapeString(intro), html.EscapeString(link), html.EscapeString(link), html.EscapeString(outro)),
+	})
+	if err != nil {
+		log.Printf("send mail: %v", err)
+		writeError(w, http.StatusBadGateway, "the email could not be sent; try again later")
+		return false
+	}
+	return true
+}
+
+func newCode() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%06d", n.Int64()), nil
+}
+
+// loginWithLink logs this browser in after a magic link check.
+func (a *auth) loginWithLink(w http.ResponseWriter, r *http.Request, pid int) {
+	if err := a.startSession(w, r, pid); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create session")
+		return
+	}
+	setBindingCookie(w, r, "", -1)
+	writeJSON(w, http.StatusOK, map[string]string{"result": "logged_in"})
+}
+
+func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix string) {
+	const taken = "this address cannot be used"
+	const invalidLink = "this link is not valid or has expired"
+
+	// Set or change own address: it becomes active only when confirmed.
+	mux.HandleFunc("PUT "+apiPrefix+"email", requireUser(a.sess, func(w http.ResponseWriter, r *http.Request, pid int) {
+		if a.mailer == nil {
+			writeError(w, http.StatusConflict, "email is not configured")
+			return
+		}
+		var req struct {
+			Email string `json:"email"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		addr := parseEmail(req.Email)
+		if addr == "" {
+			writeError(w, http.StatusBadRequest, "invalid email address")
+			return
+		}
+		isTaken, err := a.ps.EmailTaken(addr, pid)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check email")
+			return
+		}
+		if isTaken {
+			// Do not say who uses it.
+			writeError(w, http.StatusConflict, taken)
+			return
+		}
+		token, err := a.conf.Create(pid, addr)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create confirmation")
+			return
+		}
+		if !a.sendLink(w, r, addr, "Confirm your email address",
+			"Open this link to use this address for the Book Club:",
+			a.baseURL+"/"+a.club+"/confirm-email/"+token,
+			"The link is valid for 24 hours. If you did not ask for this, ignore this email.") {
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+
+	mux.HandleFunc("DELETE "+apiPrefix+"email", requireUser(a.sess, func(w http.ResponseWriter, r *http.Request, pid int) {
+		p, err := a.ps.GetByID(pid)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to get participant")
+			return
+		}
+		p.Email = ""
+		need, err := a.needsLoginMethod(p)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to get settings")
+			return
+		}
+		if need {
+			writeError(w, http.StatusBadRequest, "a login method is required; you cannot remove your only one")
+			return
+		}
+		if err := a.ps.SetEmail(pid, ""); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to remove email")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	// Confirm an address. No session needed: the link may be opened on another device.
+	mux.HandleFunc("POST "+apiPrefix+"confirm-email/{token}", func(w http.ResponseWriter, r *http.Request) {
+		pid, addr, err := a.conf.Consume(r.PathValue("token"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, invalidLink)
+			return
+		}
+		if err := a.ps.SetEmail(pid, addr); err != nil {
+			if errors.Is(err, store.ErrEmailTaken) {
+				writeError(w, http.StatusConflict, taken)
+				return
+			}
+			writeError(w, http.StatusNotFound, invalidLink)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"email": addr})
+	})
+
+	// Admin: set an address (confirmed at once) or clear it ("").
+	adminMux.HandleFunc("PUT "+adminPrefix+"participants/{id}/email", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := parseIDFromPath(r.PathValue("id"), "")
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid participant ID")
+			return
+		}
+		var req struct {
+			Email string `json:"email"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		addr := ""
+		if store.NormalizeEmail(req.Email) != "" {
+			if addr = parseEmail(req.Email); addr == "" {
+				writeError(w, http.StatusBadRequest, "invalid email address")
+				return
+			}
+		}
+		if addr == "" {
+			p, err := a.ps.GetByID(id)
+			if err != nil {
+				writeError(w, http.StatusNotFound, "participant not found")
+				return
+			}
+			if p.IsAdmin && !p.HasPassword {
+				writeError(w, http.StatusBadRequest, "an admin needs a login method; remove their admin rights first")
+				return
+			}
+		}
+		if err := a.ps.SetEmail(id, addr); err != nil {
+			switch {
+			case errors.Is(err, store.ErrEmailTaken):
+				writeError(w, http.StatusConflict, "another participant uses this address")
+			case errors.Is(err, sql.ErrNoRows):
+				writeError(w, http.StatusNotFound, "participant not found")
+			default:
+				writeError(w, http.StatusInternalServerError, "failed to set email")
+			}
+			return
+		}
+		if addr == "" {
+			// Account recovery: whoever had access through the address loses it.
+			if err := a.sess.DeleteByParticipant(id); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to end sessions")
+				return
+			}
+		}
+		p, err := a.ps.GetByID(id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to get participant")
+			return
+		}
+		writeJSON(w, http.StatusOK, a.withCanEmail(p))
+	})
+
+	// Step 1 of a magic link login: browser A asks for a link. A gets a
+	// binding cookie so that the server can recognise it later.
+	mux.HandleFunc("POST "+apiPrefix+"login/email", func(w http.ResponseWriter, r *http.Request) {
+		if a.mailer == nil {
+			writeError(w, http.StatusConflict, "email is not configured")
+			return
+		}
+		var req struct {
+			ParticipantID int `json:"participant_id"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		p, err := a.ps.GetByID(req.ParticipantID)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "participant not found")
+			return
+		}
+		if p.Email == "" {
+			writeError(w, http.StatusBadRequest, "this participant has no email address")
+			return
+		}
+		binding, err := store.NewToken()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create login request")
+			return
+		}
+		token, err := a.lr.Create(p.ID, binding)
+		if err != nil {
+			if errors.Is(err, store.ErrRateLimited) {
+				writeError(w, http.StatusTooManyRequests, "an email was sent recently; wait a minute and try again")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "failed to create login request")
+			return
+		}
+		if !a.sendLink(w, r, p.Email, "Your Book Club login link",
+			"Open this link to log in to the Book Club:",
+			a.baseURL+"/"+a.club+"/login/"+token,
+			"The link is valid for 15 minutes and works once. If you did not ask for this, ignore this email.") {
+			return
+		}
+		setBindingCookie(w, r, binding, int(store.LoginRequestTTL.Seconds()))
+		w.WriteHeader(http.StatusAccepted)
+	})
+
+	// Step 2: the link is opened. In browser A this logs in. In another
+	// browser it shows a code to type into A; that browser is not logged in.
+	mux.HandleFunc("POST "+apiPrefix+"login/link/{token}", func(w http.ResponseWriter, r *http.Request) {
+		lr, err := a.lr.ByToken(r.PathValue("token"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, invalidLink)
+			return
+		}
+		if b := bindingValue(r); b != "" && store.HashToken(b) == lr.BindingHash {
+			if err := a.lr.Use(lr.ID); err != nil {
+				writeError(w, http.StatusNotFound, invalidLink)
+				return
+			}
+			a.loginWithLink(w, r, lr.ParticipantID)
+			return
+		}
+		code, err := newCode()
+		if err == nil {
+			err = a.lr.SetCode(lr, code)
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create code")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"result": "code", "code": code})
+	})
+
+	// "Log in on this device instead": the browser that opened the link logs in.
+	mux.HandleFunc("POST "+apiPrefix+"login/link/{token}/here", func(w http.ResponseWriter, r *http.Request) {
+		lr, err := a.lr.ByToken(r.PathValue("token"))
+		if err == nil {
+			err = a.lr.Use(lr.ID)
+		}
+		if err != nil {
+			writeError(w, http.StatusNotFound, invalidLink)
+			return
+		}
+		a.loginWithLink(w, r, lr.ParticipantID)
+	})
+
+	// Step 3 (other device): browser A enters the code shown on the other device.
+	mux.HandleFunc("POST "+apiPrefix+"login/email/code", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Code string `json:"code"`
+		}
+		if err := decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		b := bindingValue(r)
+		if b == "" {
+			writeError(w, http.StatusUnauthorized, "invalid_code")
+			return
+		}
+		pid, err := a.lr.ConsumeCode(b, req.Code)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusUnauthorized, "invalid_code")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "failed to check code")
+			return
+		}
+		if err := a.startSession(w, r, pid); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create session")
+			return
+		}
+		setBindingCookie(w, r, "", -1)
+		p, err := a.ps.GetByID(pid)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to get participant")
+			return
+		}
+		writeJSON(w, http.StatusOK, a.withCanEmail(p))
+	})
+}

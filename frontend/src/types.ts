@@ -3,6 +3,9 @@ export interface Participant {
   name: string;
   has_password?: boolean;
   is_admin?: boolean;
+  /** Shown only to the participant and to admins. */
+  email?: string;
+  can_email?: boolean;
   created_at?: string;
 }
 
