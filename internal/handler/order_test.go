@@ -87,3 +87,32 @@ func TestVotingList_OwnNominationFirstRestShuffledPerMemberAndPhase(t *testing.T
 		t.Fatal("order did not change with the phase")
 	}
 }
+
+func TestBacklog_ShuffledPerMemberAndPhase(t *testing.T) {
+	srv := setupTestServer(t)
+	defer srv.Close()
+	url := srv.URL + "/api/testclub/backlog"
+	c := loginAs(t, srv, createParticipant(t, srv, "Alice").ID)
+	var books []int
+	for i := range 8 {
+		resp := doJSON(t, c, http.MethodPost, url, fmt.Sprintf(`{"title":"Book %d","authors":"Author"}`, i))
+		var b model.Book
+		json.NewDecoder(resp.Body).Decode(&b)
+		resp.Body.Close()
+		books = append(books, b.ID)
+	}
+
+	first := bookIDs(t, c, url)
+	reversed := slices.Clone(books)
+	slices.Reverse(reversed)
+	if slices.Equal(first, books) || slices.Equal(first, reversed) {
+		t.Fatalf("backlog is not shuffled: %v", first)
+	}
+	if !slices.Equal(bookIDs(t, c, url), first) {
+		t.Fatal("order changed between two requests in the same phase")
+	}
+	setPhase(t, srv, model.PhaseVoting)
+	if slices.Equal(bookIDs(t, c, url), first) {
+		t.Fatal("order did not change with the phase")
+	}
+}

@@ -236,7 +236,8 @@ Each user gets a configurable credit budget (default: 100). Users distribute int
 - Anyone can add books to the backlog, and delete backlog entries, in every phase.
 - Books are either nominated or in the backlog, never both.
 - A user nominates from the backlog for themselves. The admin can do so for any user.
-- Backlog is searchable by title, authors, and description.
+- Backlog is searchable by title, authors, and description. A search shows all matches: title matches first, then authors, then description.
+- The backlog uses the same stable random order as the voting list. It shows 20 books and a "Show more" button for the next 20. Books the user adds come first until the next page load.
 
 ### Admin Capabilities
 - Configure the participant list (add/remove users).
