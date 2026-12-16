@@ -40,7 +40,7 @@ On first start the server logs a one-time link to create the first admin:
 no admin exists. Open this link to create the first admin: http://localhost:8080/{club}/setup/{token}
 ```
 
-Open it, choose a name and a password. Admins can make other participants admins in the admin UI. An admin must have a password.
+Open it, choose a name and a password. Admins can make other participants admins in the admin UI. An admin must have a password or an email address.
 
 ### Lost password
 
@@ -49,7 +49,7 @@ bookclub reset-login --name Alice              # Docker: docker compose exec boo
 bookclub reset-login --name Alice --make-admin # also make Alice an admin
 ```
 
-This clears the password and sessions of the participant and prints a one-time link (valid 1 hour) to set a new password.
+This clears the password and sessions of the participant and prints a one-time link (valid 1 hour) to set a new password. Use it also when email was turned off and someone could log in only by email.
 
 ### Pre-built binary
 
@@ -100,7 +100,9 @@ Set `BOOKCLUB_SMTP_HOST` to turn on email. Then `BOOKCLUB_BASE_URL` and `BOOKCLU
 
 Use **Send test email** in the admin UI to check the settings.
 
-The club secret forms the URL — pick something unguessable. Members select their name to log in; members with a password must also enter it. The admin can require a password for everyone.
+With email on, members can add an email address in **Account** and then log in with a link sent by email. If they open the link on another device (e.g. their phone), it shows a code to enter on the device where they started. Email addresses are visible only to their owner and to admins.
+
+The club secret forms the URL — pick something unguessable. Members select their name to log in; members with a password must also enter it, and members with an email address log in with a link (or their password). The admin can require a password for everyone.
 
 ## Development
 

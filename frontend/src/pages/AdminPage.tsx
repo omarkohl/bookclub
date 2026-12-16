@@ -122,6 +122,25 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
+  const setEmailMutation = useMutation({
+    mutationFn: async ({ id, email }: { id: number; email: string }) => {
+      const res = await fetch(`${apiBase}/participants/${id}/email`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to set email address");
+      }
+    },
+    onSuccess: () => {
+      setError("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
   const previewBudgetMutation = useMutation({
     mutationFn: async (newBudget: number) => {
       const res = await fetch(
@@ -554,8 +573,8 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
             Require a password for everyone
           </label>
           <p className="mt-1 text-xs text-stone-500">
-            When on, participants without a password must set one before they
-            can use the app.
+            When on, participants without a password or email address must set a
+            password before they can use the app.
           </p>
         </section>
       )}
@@ -653,6 +672,11 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       admin
                     </span>
                   )}
+                  {p.email && (
+                    <span className="block text-xs font-normal text-stone-500">
+                      {p.email}
+                    </span>
+                  )}
                 </span>
                 <span className="flex items-center gap-1">
                   <button
@@ -668,6 +692,23 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                   >
                     {p.is_admin ? "Remove admin" : "Make admin"}
                   </button>
+                  {(settings?.email_enabled || p.email) && (
+                    <button
+                      onClick={() => {
+                        const email = window.prompt(
+                          `Email address of ${p.name} (empty to remove it and log them out everywhere):`,
+                          p.email ?? "",
+                        );
+                        if (email !== null)
+                          setEmailMutation.mutate({ id: p.id, email });
+                      }}
+                      disabled={setEmailMutation.isPending}
+                      aria-label={`Set email of ${p.name}`}
+                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                    >
+                      Email
+                    </button>
+                  )}
                   {p.has_password && (
                     <button
                       onClick={() => {

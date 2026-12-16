@@ -76,6 +76,12 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		setup: store.NewSetupTokenStore(db),
 		lim:   newLimiter(),
 		cost:  cfg.BcryptCost,
+
+		conf:    store.NewEmailConfirmationStore(db),
+		lr:      store.NewLoginRequestStore(db),
+		mailer:  cfg.Mailer,
+		baseURL: strings.TrimSuffix(cfg.BaseURL, "/"),
+		club:    clubSecret,
 	}
 
 	// Public version endpoint.
@@ -113,7 +119,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		if participants == nil {
 			participants = []model.Participant{}
 		}
-		writeJSON(w, http.StatusOK, participants)
+		writeJSON(w, http.StatusOK, a.publicList(participants))
 	})
 
 	// Admin API: CRUD participants.
@@ -128,7 +134,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			if participants == nil {
 				participants = []model.Participant{}
 			}
-			writeJSON(w, http.StatusOK, participants)
+			writeJSON(w, http.StatusOK, a.adminList(participants))
 		case http.MethodPost:
 			var req struct {
 				Name string `json:"name"`

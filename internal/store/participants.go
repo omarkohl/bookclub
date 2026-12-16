@@ -15,6 +15,18 @@ func NewParticipantStore(db *sql.DB) *ParticipantStore {
 	return &ParticipantStore{db: db}
 }
 
+const participantCols = "id, name, password_hash IS NOT NULL, is_admin, email, created_at"
+
+func scanParticipant(row interface{ Scan(...any) error }) (*model.Participant, error) {
+	p := &model.Participant{}
+	var email sql.NullString
+	if err := row.Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &email, &p.CreatedAt); err != nil {
+		return nil, err
+	}
+	p.Email = email.String
+	return p, nil
+}
+
 func (s *ParticipantStore) Create(name string) (*model.Participant, error) {
 	result, err := s.db.Exec(
 		"INSERT INTO participants (name) VALUES (?)", name,
@@ -27,10 +39,9 @@ func (s *ParticipantStore) Create(name string) (*model.Participant, error) {
 }
 
 func (s *ParticipantStore) GetByID(id int) (*model.Participant, error) {
-	p := &model.Participant{}
-	err := s.db.QueryRow(
-		"SELECT id, name, password_hash IS NOT NULL, is_admin, created_at FROM participants WHERE id = ?", id,
-	).Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &p.CreatedAt)
+	p, err := scanParticipant(s.db.QueryRow(
+		"SELECT "+participantCols+" FROM participants WHERE id = ?", id,
+	))
 	if err != nil {
 		return nil, fmt.Errorf("get participant %d: %w", id, err)
 	}
@@ -38,7 +49,7 @@ func (s *ParticipantStore) GetByID(id int) (*model.Participant, error) {
 }
 
 func (s *ParticipantStore) List() ([]model.Participant, error) {
-	rows, err := s.db.Query("SELECT id, name, password_hash IS NOT NULL, is_admin, created_at FROM participants ORDER BY name")
+	rows, err := s.db.Query("SELECT " + participantCols + " FROM participants ORDER BY name")
 	if err != nil {
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
@@ -46,11 +57,11 @@ func (s *ParticipantStore) List() ([]model.Participant, error) {
 
 	var participants []model.Participant
 	for rows.Next() {
-		var p model.Participant
-		if err := rows.Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &p.CreatedAt); err != nil {
+		p, err := scanParticipant(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan participant: %w", err)
 		}
-		participants = append(participants, p)
+		participants = append(participants, *p)
 	}
 	return participants, rows.Err()
 }

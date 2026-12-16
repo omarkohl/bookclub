@@ -20,14 +20,16 @@ import {
 } from "../components/Icons";
 import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
 import { AccountPanel } from "../components/AccountPanel";
+import { EmailLogin } from "../components/EmailLogin";
 
 export function UserPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
   const [loginError, setLoginError] = useState("");
-  // Set when the selected participant must send a password (or set one).
+  // Set when the selected participant must send a password (or set one),
+  // or log in by email.
   const [pending, setPending] = useState<{
     participant: Participant;
-    mode: "password" | "setup";
+    mode: "password" | "setup" | "email";
   } | null>(null);
   const [password, setPassword] = useState("");
   const [showAccount, setShowAccount] = useState(false);
@@ -93,6 +95,17 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     [books, selectedParticipant],
   );
 
+  const loggedIn = useCallback(
+    (p: Participant) => {
+      setPending(null);
+      setPassword("");
+      // Drop data cached for a previous user before showing the new one.
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+      queryClient.setQueryData(["me"], p);
+    },
+    [queryClient],
+  );
+
   const login = async (
     participant: Participant,
     extra: { password?: string; new_password?: string } = {},
@@ -112,6 +125,9 @@ export function UserPage({ apiBase }: { apiBase: string }) {
         case "setup_required":
           setPending({ participant, mode: "setup" });
           break;
+        case "email_login_required":
+          setPending({ participant, mode: "email" });
+          break;
         case "invalid_password":
           setLoginError("Wrong password.");
           break;
@@ -123,11 +139,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
       }
       return;
     }
-    setPending(null);
-    setPassword("");
-    // Drop data cached for a previous user before showing the new one.
-    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
-    queryClient.setQueryData(["me"], await res.json());
+    loggedIn(await res.json());
   };
 
   const logout = async (everywhere: boolean) => {
@@ -180,7 +192,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             </li>
           ))}
         </ul>
-        {pending && (
+        {pending && pending.mode !== "email" && (
           <form
             className="mt-6 space-y-2"
             onSubmit={(e) => {
@@ -222,6 +234,23 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             </button>
           </form>
         )}
+        {pending &&
+          (pending.mode === "email" ||
+            (pending.mode === "password" && pending.participant.can_email)) && (
+            <div className="mt-4 space-y-2">
+              <p className="text-sm text-stone-600">
+                {pending.mode === "email"
+                  ? `${pending.participant.name}, log in with a link sent to your email address.`
+                  : "Or log in with a link sent to your email address."}
+              </p>
+              <EmailLogin
+                key={pending.participant.id}
+                apiBase={apiBase}
+                participant={pending.participant}
+                onLoggedIn={loggedIn}
+              />
+            </div>
+          )}
         {loginError && (
           <p role="alert" className="mt-4 text-center text-sm text-red-600">
             {loginError}
@@ -273,7 +302,11 @@ export function UserPage({ apiBase }: { apiBase: string }) {
       </div>
 
       {showAccount && (
-        <AccountPanel apiBase={apiBase} me={selectedParticipant} />
+        <AccountPanel
+          apiBase={apiBase}
+          me={selectedParticipant}
+          emailEnabled={!!settings?.email_enabled}
+        />
       )}
 
       {!isRevealed && (

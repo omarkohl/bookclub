@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getPathSegments } from "../api";
+import { clubPath } from "../api";
 import type { Participant } from "../types";
 
 type SetupInfo =
@@ -73,7 +73,7 @@ export function SetupPage({
       return;
     }
     // Leave the one-time link: go to the admin page or the club page.
-    const club = `/${getPathSegments().clubSecret}/`;
+    const club = clubPath();
     window.location.replace(info.kind === "bootstrap" ? `${club}admin/` : club);
   };
 
