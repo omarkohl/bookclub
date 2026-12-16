@@ -21,6 +21,17 @@ import {
 import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
 import { AccountPanel } from "../components/AccountPanel";
 import { EmailLogin } from "../components/EmailLogin";
+import { PHASES } from "../phases";
+import type { Phase } from "../types";
+
+/** What members can do in each phase, shown above the lists. */
+const PHASE_HINTS: Record<Phase, string> = {
+  nominating:
+    "Nominate a book you want to read. You can already vote; you can change your votes until results are revealed.",
+  voting:
+    "Nominations are closed. Distribute your credits before results are revealed.",
+  revealed: "Results are revealed. Nominating and voting are closed.",
+};
 
 export function UserPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
@@ -260,7 +271,8 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     );
   }
 
-  const isRevealed = settings?.voting_state === "revealed";
+  const phase = settings?.phase;
+  const canNominate = phase === "nominating";
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -309,7 +321,19 @@ export function UserPage({ apiBase }: { apiBase: string }) {
         />
       )}
 
-      {!isRevealed && (
+      {phase && (
+        <p
+          data-testid="phase-banner"
+          className="mt-6 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600"
+        >
+          <span className="font-semibold text-stone-900">
+            {PHASES.find((p) => p.value === phase)?.label} phase.
+          </span>{" "}
+          {PHASE_HINTS[phase]}
+        </p>
+      )}
+
+      {canNominate && (
         <NominationSection
           apiBase={apiBase}
           myNomination={myNomination}
@@ -330,7 +354,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
 
       <BacklogSection
         apiBase={apiBase}
-        isRevealed={isRevealed}
+        canNominate={canNominate}
         queryClient={queryClient}
       />
     </div>
@@ -611,11 +635,11 @@ function NominationSection({
 
 function BacklogSection({
   apiBase,
-  isRevealed,
+  canNominate,
   queryClient,
 }: {
   apiBase: string;
-  isRevealed: boolean;
+  canNominate: boolean;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
   const [search, setSearch] = useState("");
@@ -871,7 +895,7 @@ function BacklogSection({
                       >
                         <PencilIcon /> Edit
                       </button>
-                      {!isRevealed && (
+                      {canNominate && (
                         <button
                           onClick={() => nominateMutation.mutate(book.id)}
                           disabled={nominateMutation.isPending}
@@ -916,7 +940,7 @@ function VotingSection({
   settings: Settings;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
-  const isRevealed = settings.voting_state === "revealed";
+  const isRevealed = settings.phase === "revealed";
   const [showAlreadySaved, setShowAlreadySaved] = useState(false);
 
   const { data: myVotes = [] } = useQuery<Vote[]>({

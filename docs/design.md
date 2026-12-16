@@ -97,7 +97,7 @@ If email is turned off, participants who have only an address cannot log in; the
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.
 - Anyone with the club URL can log in as any participant who has no password and no email address by selecting their name.
-- The admin can peek at results by toggling to "revealed" and back — this is by design for a small trusted group.
+- The admin can peek at results by switching to "revealed" and back — this is by design for a small trusted group.
 
 ## Data Model (SQLite)
 
@@ -109,7 +109,7 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 
 **settings** — single row enforced by `id INTEGER PRIMARY KEY CHECK(id = 1)`
 - `credit_budget` (integer, default: 100)
-- `voting_state` (text, CHECK: `open` | `revealed`, default: `open`)
+- `phase` (text, CHECK: `nominating` | `voting` | `revealed`, default: `nominating`)
 - `require_login_method` (boolean, default: false)
 
 **participants**
@@ -147,22 +147,27 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 **login_requests** — magic link logins; kept 1 hour for rate limits
 - `id` (PK), `participant_id` (FK, CASCADE), `token_hash` (unique), `binding_hash`, `code_hash` (nullable), `attempts`, `used`, `created_at`, `expires_at` (Unix seconds)
 
+**phase_changes** — one row per phase change (the first row is made by the migration)
+- `id` (integer, PK) — `phase_change_id` in settings responses; seeds per-round things
+- `phase` (text), `changed_at` (integer, Unix seconds)
+
 **sessions**
 - `token_hash` (text, PK) — SHA-256 of the cookie token
 - `participant_id` (FK → participants, ON DELETE CASCADE)
 - `created_at` (timestamp)
 - `last_used_at`, `expires_at` (integer, Unix seconds)
 
-## Two States
+## Phases
 
-| State              | Voting | Totals visible | Can change votes |
-|--------------------|--------|----------------|------------------|
-| **Voting open**    | Yes    | No             | Yes              |
-| **Results revealed** | No   | Yes            | No               |
+| Phase          | Nominate | Vote | Results visible |
+|----------------|----------|------|-----------------|
+| **Nominating** | Yes      | Yes  | No              |
+| **Voting**     | No (frozen) | Yes | No            |
+| **Revealed**   | No       | No   | Yes             |
 
-The admin toggles between these. Hiding results re-opens voting with all existing votes intact.
+The admin changes the phase in any direction (`PUT /admin/phase`). Each change is recorded in `phase_changes`. Setting the current phase again is not a change. `PUT /admin/settings` does not change the phase.
 
-There is no formal "round" concept. After the group picks a book, the admin typically just deletes the winning book and re-opens voting. Existing nominations and votes carry over — users likely haven't changed their minds about what they want to read next.
+There is no formal "round" concept. After the group picks a book, the admin typically deletes the winning book and switches back to Nominating. Existing nominations and votes carry over — users likely haven't changed their minds about what they want to read next.
 
 ## Quadratic Voting
 
@@ -193,11 +198,11 @@ Each user gets a configurable credit budget (default: 100). Users distribute int
 - A user can move their nomination back to the backlog, or delete it entirely.
 - When a nomination is removed (moved to backlog or deleted), all votes on that book are deleted and credits returned.
 - After a book is deleted or moved to backlog, the user can nominate again.
-- **Voting open:** users can nominate, modify, move to backlog, or delete their nomination freely.
-- **Results revealed:** nominations are frozen — no nominating, modifying, moving, or deleting nominations.
+- **Nominating:** users can nominate, modify, move to backlog, or delete their nomination freely.
+- **Voting and Revealed:** nominations are frozen — no nominating, moving or deleting nominations. Fixing the text of a nomination is allowed. Admin actions are not limited by the phase.
 
 ### Backlog
-- Anyone can add books to the backlog, and delete backlog entries, in either state (voting open or results revealed).
+- Anyone can add books to the backlog, and delete backlog entries, in every phase.
 - Books are either nominated or in the backlog, never both.
 - A user nominates from the backlog for themselves. The admin can do so for any user.
 - Backlog is searchable by title, authors, and description.
@@ -205,7 +210,7 @@ Each user gets a configurable credit budget (default: 100). Users distribute int
 ### Admin Capabilities
 - Configure the participant list (add/remove users).
 - Set the credit budget.
-- Toggle voting open / results revealed.
+- Change the phase.
 - Delete books permanently.
 - Move nominations to the backlog.
 - Set nominations for any user.

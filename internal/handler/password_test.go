@@ -166,7 +166,7 @@ func TestRequireLoginMethod(t *testing.T) {
 	alice := createParticipant(t, srv, "Alice")
 
 	resp := doJSON(t, adminC(t, srv), http.MethodPut, srv.URL+adminBase+"settings",
-		`{"credit_budget":100,"voting_state":"open","require_login_method":true}`)
+		`{"credit_budget":100,"require_login_method":true}`)
 	var s model.Settings
 	json.NewDecoder(resp.Body).Decode(&s)
 	resp.Body.Close()
