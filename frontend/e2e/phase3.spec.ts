@@ -17,12 +17,12 @@ test.describe("Phase 3: Quadratic Voting", () => {
   }) => {
     // Setup: admin adds participants
     const adminApi = server.adminApiBase;
-    await fetch(`${adminApi}/participants`, {
+    await server.adminFetch(`${adminApi}/participants`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Alice" }),
     });
-    await fetch(`${adminApi}/participants`, {
+    await server.adminFetch(`${adminApi}/participants`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Bob" }),
@@ -106,7 +106,7 @@ test.describe("Phase 3: Quadratic Voting", () => {
     const srv = await startServer({ port: 18201 });
     try {
       const nominate = async (name: string, title: string) => {
-        const res = await fetch(`${srv.adminApiBase}/participants`, {
+        const res = await srv.adminFetch(`${srv.adminApiBase}/participants`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name }),

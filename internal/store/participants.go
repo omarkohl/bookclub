@@ -29,8 +29,8 @@ func (s *ParticipantStore) Create(name string) (*model.Participant, error) {
 func (s *ParticipantStore) GetByID(id int) (*model.Participant, error) {
 	p := &model.Participant{}
 	err := s.db.QueryRow(
-		"SELECT id, name, password_hash IS NOT NULL, created_at FROM participants WHERE id = ?", id,
-	).Scan(&p.ID, &p.Name, &p.HasPassword, &p.CreatedAt)
+		"SELECT id, name, password_hash IS NOT NULL, is_admin, created_at FROM participants WHERE id = ?", id,
+	).Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &p.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get participant %d: %w", id, err)
 	}
@@ -38,7 +38,7 @@ func (s *ParticipantStore) GetByID(id int) (*model.Participant, error) {
 }
 
 func (s *ParticipantStore) List() ([]model.Participant, error) {
-	rows, err := s.db.Query("SELECT id, name, password_hash IS NOT NULL, created_at FROM participants ORDER BY name")
+	rows, err := s.db.Query("SELECT id, name, password_hash IS NOT NULL, is_admin, created_at FROM participants ORDER BY name")
 	if err != nil {
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
@@ -47,7 +47,7 @@ func (s *ParticipantStore) List() ([]model.Participant, error) {
 	var participants []model.Participant
 	for rows.Next() {
 		var p model.Participant
-		if err := rows.Scan(&p.ID, &p.Name, &p.HasPassword, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &p.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan participant: %w", err)
 		}
 		participants = append(participants, p)
@@ -115,4 +115,23 @@ func (s *ParticipantStore) SetPasswordHash(id int, hash string) error {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// SetAdmin grants or revokes admin rights.
+func (s *ParticipantStore) SetAdmin(id int, isAdmin bool) error {
+	res, err := s.db.Exec("UPDATE participants SET is_admin = ? WHERE id = ?", isAdmin, id)
+	if err != nil {
+		return fmt.Errorf("set admin %d: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// CountAdmins returns the number of admins.
+func (s *ParticipantStore) CountAdmins() (int, error) {
+	var n int
+	err := s.db.QueryRow("SELECT COUNT(*) FROM participants WHERE is_admin").Scan(&n)
+	return n, err
 }

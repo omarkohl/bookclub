@@ -18,16 +18,16 @@ Single Go binary serves the API and the embedded React SPA.
 
 ```
 /clubsecret/                              → React SPA (user-facing)
-/clubsecret/admin/adminsecret/            → React SPA (admin panel)
+/clubsecret/admin/                        → React SPA (admin panel, admins only)
+/clubsecret/setup/{token}                 → React SPA (one-time setup link)
 /api/clubsecret/...                       → JSON API (user endpoints)
-/api/clubsecret/admin/adminsecret/...     → JSON API (admin endpoints)
+/api/clubsecret/admin/...                 → JSON API (admin endpoints, admin session required)
 ```
 
 ### Env Vars
 
 ```
 BOOKCLUB_CLUB_SECRET=asdf90871234
-BOOKCLUB_ADMIN_SECRET=09hf98asdf66
 BOOKCLUB_PORT=8080
 BOOKCLUB_DB_PATH=/data/bookclub.db
 ```
@@ -36,16 +36,18 @@ Everything else (participants, credit budget, voting state) is configured throug
 
 ### First-Time Setup
 
-On first launch the database is empty. The admin navigates to the admin URL and adds participants before the club is usable.
+On first launch the database is empty and no admin exists. The server logs a one-time setup link (`/{club}/setup/{token}`, valid while no admin exists). The operator opens it, picks an existing participant or a new name, sets a password and becomes admin. Then the admin adds participants.
+
+`bookclub reset-login --name X [--make-admin]` is the recovery path: it clears X's password and sessions and prints a one-time link (1 hour) where X sets a new password.
 
 ## Security Model
 
 Access is controlled via secret URL path segments:
 
 - **Club access:** `example.com/{club_secret}/`
-- **Admin access:** `example.com/{club_secret}/admin/{admin_secret}/`
+- **Admin access:** `example.com/{club_secret}/admin/` with a session of an admin participant
 
-The admin is a regular participant — they nominate and vote like anyone else. Admin privileges come from knowing the admin URL, not from a separate account.
+Admins are participants with `is_admin` — they nominate and vote like anyone else. There can be several admins. An admin must have a login method (a password), so promoting a participant without one is refused, and an admin cannot remove their password. Nobody can clear the password of an admin in the UI, and login never lets an admin without a password set one, because anyone with the club link could then become admin; use `bookclub reset-login`. The last admin cannot be demoted or deleted.
 
 ### Sessions
 
@@ -64,13 +66,12 @@ Passwords are optional. Each participant can set, change or remove their own pas
 - A participant with a password must send it at login (`password_required`). Wrong passwords answer `invalid_password`. After 5 failures the participant is locked out for 1 minute (429 `locked_out`, in memory).
 - Changing the password ends all other sessions of the participant.
 - Admin setting **require login method**: participants without a password must set one at login (`setup_required`, then send `new_password`). They cannot remove their only login method while it is on.
-- The admin can clear a participant's password. This also ends all of their sessions.
+- The admin can clear a participant's password (not that of an admin). This also ends all of their sessions.
 
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.
 - Anyone with the club URL can log in as any participant who has no password by selecting their name.
-- The admin URL contains the club secret, so anyone who sees it also has user access.
 - The admin can peek at results by toggling to "revealed" and back — this is by design for a small trusted group.
 
 ## Data Model (SQLite)
@@ -90,6 +91,7 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `id` (integer, PK)
 - `name` (text, unique, max 100 chars)
 - `password_hash` (text, nullable) — bcrypt
+- `is_admin` (boolean, default: false)
 - `created_at` (timestamp)
 
 **books**
@@ -107,6 +109,11 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `book_id` (FK → books, ON DELETE CASCADE)
 - `credits` (integer, CHECK: > 0) — credits assigned by this user to this book; row is deleted when credits reach 0
 - Primary key on `(participant_id, book_id)`
+
+**setup_tokens** — one-time links
+- `token_hash` (text, PK)
+- `participant_id` (FK → participants, nullable, ON DELETE CASCADE) — NULL = bootstrap link for the first admin; set = reset link for that participant
+- `expires_at` (integer, Unix seconds)
 
 **sessions**
 - `token_hash` (text, PK) — SHA-256 of the cookie token
@@ -210,7 +217,6 @@ services:
       - bookclub-data:/data
     environment:
       - BOOKCLUB_CLUB_SECRET=changeme
-      - BOOKCLUB_ADMIN_SECRET=changeme
       - BOOKCLUB_DB_PATH=/data/bookclub.db
 
 volumes:

@@ -2,6 +2,7 @@ export interface Participant {
   id: number;
   name: string;
   has_password?: boolean;
+  is_admin?: boolean;
   created_at?: string;
 }
 

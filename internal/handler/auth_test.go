@@ -61,7 +61,7 @@ func doJSON(t *testing.T, c *http.Client, method, url, body string) *http.Respon
 func TestLogin_SetsSessionCookieAndMe(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+"/api/testclub/admin/testadmin/", "Alice")
+	alice := createParticipant(t, srv, "Alice")
 
 	c := newClient(t)
 	resp := postJSON(t, c, srv.URL+"/api/testclub/login", fmt.Sprintf(`{"participant_id":%d}`, alice.ID))
@@ -151,9 +151,8 @@ func TestUserEndpoints_RequireSession(t *testing.T) {
 func TestNominate_IdentityFromSessionNotBody(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/testadmin/"
-	alice := createParticipant(t, admin, "Alice")
-	bob := createParticipant(t, admin, "Bob")
+	alice := createParticipant(t, srv, "Alice")
+	bob := createParticipant(t, srv, "Bob")
 
 	ac := loginAs(t, srv, alice.ID)
 	resp := postJSON(t, ac, srv.URL+"/api/testclub/books",
@@ -169,10 +168,9 @@ func TestNominate_IdentityFromSessionNotBody(t *testing.T) {
 func TestVotes_OnlyOwnVotesReturned(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/testadmin/"
 	u := srv.URL + "/api/testclub/"
-	alice := createParticipant(t, admin, "Alice")
-	bob := createParticipant(t, admin, "Bob")
+	alice := createParticipant(t, srv, "Alice")
+	bob := createParticipant(t, srv, "Bob")
 	ac := loginAs(t, srv, alice.ID)
 	bc := loginAs(t, srv, bob.ID)
 
@@ -206,7 +204,7 @@ func TestVotes_OnlyOwnVotesReturned(t *testing.T) {
 func TestLogout_EndsOnlyThisSession(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	alice := createParticipant(t, srv.URL+"/api/testclub/admin/testadmin/", "Alice")
+	alice := createParticipant(t, srv, "Alice")
 	c1 := loginAs(t, srv, alice.ID)
 	c2 := loginAs(t, srv, alice.ID)
 
@@ -231,9 +229,8 @@ func TestLogout_EndsOnlyThisSession(t *testing.T) {
 func TestLogoutAll_EndsAllSessionsOfParticipant(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/testadmin/"
-	alice := createParticipant(t, admin, "Alice")
-	bob := createParticipant(t, admin, "Bob")
+	alice := createParticipant(t, srv, "Alice")
+	bob := createParticipant(t, srv, "Bob")
 	c1 := loginAs(t, srv, alice.ID)
 	c2 := loginAs(t, srv, alice.ID)
 	bc := loginAs(t, srv, bob.ID)
@@ -260,11 +257,11 @@ func TestLogoutAll_EndsAllSessionsOfParticipant(t *testing.T) {
 func TestDeleteParticipant_EndsTheirSessions(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/testadmin/"
-	alice := createParticipant(t, admin, "Alice")
+	admin := srv.URL + "/api/testclub/admin/"
+	alice := createParticipant(t, srv, "Alice")
 	ac := loginAs(t, srv, alice.ID)
 
-	resp := doJSON(t, http.DefaultClient, http.MethodDelete, fmt.Sprintf("%sparticipants/%d", admin, alice.ID), "")
+	resp := doJSON(t, adminC(t, srv), http.MethodDelete, fmt.Sprintf("%sparticipants/%d", admin, alice.ID), "")
 	resp.Body.Close()
 
 	resp, _ = ac.Get(srv.URL + "/api/testclub/me")
@@ -277,16 +274,16 @@ func TestDeleteParticipant_EndsTheirSessions(t *testing.T) {
 func TestAdminBacklog_AddBook(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/testadmin/"
+	admin := srv.URL + "/api/testclub/admin/"
 
-	resp := postJSON(t, http.DefaultClient, admin+"backlog", `{"title":"Dune","authors":"Herbert"}`)
+	resp := postJSON(t, adminC(t, srv), admin+"backlog", `{"title":"Dune","authors":"Herbert"}`)
 	var b model.Book
 	json.NewDecoder(resp.Body).Decode(&b)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated || b.Status != "backlog" {
 		t.Fatalf("expected 201 backlog book, got %d %+v", resp.StatusCode, b)
 	}
-	resp = postJSON(t, http.DefaultClient, admin+"backlog", `{"title":"","authors":"Herbert"}`)
+	resp = postJSON(t, adminC(t, srv), admin+"backlog", `{"title":"","authors":"Herbert"}`)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400 for missing title, got %d", resp.StatusCode)
