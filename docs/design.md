@@ -264,6 +264,7 @@ Handled as a single transaction in application code:
 - Accessible and keyboard-navigable. Keyboard shortcuts where appropriate, made discoverable.
 - Overview table stays uncluttered — click a book to expand details.
 - Real-time updates not required — data refreshes on page load and on window focus.
+- Favicon, app icons, web manifest and a link preview (Open Graph) image. Sources: `frontend/public/favicon.svg` and `frontend/images/og-image.svg`; `npm run images` renders the PNGs, which are committed. The server makes the `og:image` URL absolute with `BOOKCLUB_BASE_URL`.
 
 ## Testing Strategy
 
