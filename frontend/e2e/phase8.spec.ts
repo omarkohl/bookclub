@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, openAdminPage } from "./helpers";
 
 let server: TestServer;
 
@@ -7,12 +7,12 @@ test.beforeAll(async () => {
   server = await startServer({ port: 18700 });
 
   // Setup participants via API
-  await fetch(`${server.adminApiBase}/participants`, {
+  await server.adminFetch(`${server.adminApiBase}/participants`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "Alice" }),
   });
-  await fetch(`${server.adminApiBase}/participants`, {
+  await server.adminFetch(`${server.adminApiBase}/participants`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "Bob" }),
@@ -40,15 +40,15 @@ test.describe("Phase 8: Book management", () => {
     await expect(nomSection.getByText("EditTest Book")).toBeVisible();
 
     // Click edit
-    await nomSection
-      .getByRole("button", { name: /edit/i })
-      .click();
+    await nomSection.getByRole("button", { name: /edit/i }).click();
 
     // Edit form should appear with pre-filled values
     await expect(nomSection.getByLabel("Edit book title")).toHaveValue(
       "EditTest Book",
     );
-    await nomSection.getByLabel("Edit book title").fill("EditTest Book Updated");
+    await nomSection
+      .getByLabel("Edit book title")
+      .fill("EditTest Book Updated");
     await nomSection.getByLabel("Edit description").fill("New desc");
     await nomSection.getByRole("button", { name: /save/i }).click();
 
@@ -122,9 +122,7 @@ test.describe("Phase 8: Book management", () => {
     await editTitle.fill("BacklogEdit Updated");
     await backlogSection.getByRole("button", { name: /save/i }).click();
 
-    await expect(
-      backlogSection.getByText("BacklogEdit Updated"),
-    ).toBeVisible();
+    await expect(backlogSection.getByText("BacklogEdit Updated")).toBeVisible();
 
     // Cleanup
     page.on("dialog", (dialog) => dialog.accept());
@@ -194,7 +192,7 @@ test.describe("Phase 8: Book management", () => {
     await nomSection.getByRole("button", { name: /delete/i }).click();
   });
 
-  test("admin UI shows 'Nominated by' format", async ({ page }) => {
+  test("admin UI shows 'Nominated by' format", async ({ page, browser }) => {
     // Alice nominates via user UI
     await page.goto(server.clubUrl);
     await page.getByRole("button", { name: "Alice" }).click();
@@ -208,21 +206,19 @@ test.describe("Phase 8: Book management", () => {
     await expect(nomSection.getByText("AdminDisplay Book")).toBeVisible();
 
     // Go to admin
-    await page.goto(server.adminUrl);
-    const adminNomSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Nominated Books" }),
+    const adminPage = await openAdminPage(browser, server);
+    const adminNomSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Nominated Books" }),
     });
 
-    await expect(
-      adminNomSection.getByText("Nominated by Alice"),
-    ).toBeVisible();
+    await expect(adminNomSection.getByText("Nominated by Alice")).toBeVisible();
 
     // Cleanup: delete via admin
-    page.on("dialog", (dialog) => dialog.accept());
+    adminPage.on("dialog", (dialog) => dialog.accept());
     await adminNomSection.getByRole("button", { name: /delete/i }).click();
   });
 
-  test("admin can edit any nominated book", async ({ page }) => {
+  test("admin can edit any nominated book", async ({ page, browser }) => {
     // Alice nominates
     await page.goto(server.clubUrl);
     await page.getByRole("button", { name: "Alice" }).click();
@@ -236,9 +232,9 @@ test.describe("Phase 8: Book management", () => {
     await expect(nomSection.getByText("AdminEdit Book")).toBeVisible();
 
     // Admin edits
-    await page.goto(server.adminUrl);
-    const adminNomSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Nominated Books" }),
+    const adminPage = await openAdminPage(browser, server);
+    const adminNomSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Nominated Books" }),
     });
 
     await adminNomSection
@@ -252,32 +248,35 @@ test.describe("Phase 8: Book management", () => {
     await expect(adminNomSection.getByText("AdminEdit Updated")).toBeVisible();
 
     // Cleanup
-    page.on("dialog", (dialog) => dialog.accept());
+    adminPage.on("dialog", (dialog) => dialog.accept());
     await adminNomSection.getByRole("button", { name: /delete/i }).click();
   });
 
-  test("admin can add book to backlog", async ({ page }) => {
-    await page.goto(server.adminUrl);
-    const adminBacklog = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Backlog" }),
+  test("admin can add book to backlog", async ({ browser }) => {
+    const adminPage = await openAdminPage(browser, server);
+    const adminBacklog = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Backlog" }),
     });
 
     await adminBacklog.getByRole("button", { name: "Add Book" }).click();
-    await page.getByLabel("Backlog book title").fill("AdminAdded Book");
-    await page.getByLabel("Backlog author(s)").fill("Admin Author");
-    await page.getByRole("button", { name: "Add to Backlog" }).click();
+    await adminPage.getByLabel("Backlog book title").fill("AdminAdded Book");
+    await adminPage.getByLabel("Backlog author(s)").fill("Admin Author");
+    await adminPage.getByRole("button", { name: "Add to Backlog" }).click();
 
     await expect(adminBacklog.getByText("AdminAdded Book")).toBeVisible();
 
     // Cleanup
-    page.on("dialog", (dialog) => dialog.accept());
+    adminPage.on("dialog", (dialog) => dialog.accept());
     await adminBacklog
       .getByRole("button", { name: /delete.*AdminAdded/i })
       .click();
     await expect(adminBacklog.getByText("AdminAdded Book")).not.toBeVisible();
   });
 
-  test("admin can nominate backlog book for a user", async ({ page }) => {
+  test("admin can nominate backlog book for a user", async ({
+    page,
+    browser,
+  }) => {
     // Add to backlog via user UI
     await page.goto(server.clubUrl);
     await page.getByRole("button", { name: "Alice" }).click();
@@ -292,9 +291,9 @@ test.describe("Phase 8: Book management", () => {
     await expect(backlogSection.getByText("NominateFor Book")).toBeVisible();
 
     // Admin nominates it for Bob
-    await page.goto(server.adminUrl);
-    const adminBacklog = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Backlog" }),
+    const adminPage = await openAdminPage(browser, server);
+    const adminBacklog = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Backlog" }),
     });
 
     await adminBacklog
@@ -305,22 +304,20 @@ test.describe("Phase 8: Book management", () => {
     await adminBacklog.getByRole("button", { name: /confirm/i }).click();
 
     // Should now be in nominated section
-    const adminNomSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Nominated Books" }),
+    const adminNomSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Nominated Books" }),
     });
     await expect(adminNomSection.getByText("NominateFor Book")).toBeVisible();
-    await expect(
-      adminNomSection.getByText("Nominated by Bob"),
-    ).toBeVisible();
+    await expect(adminNomSection.getByText("Nominated by Bob")).toBeVisible();
 
     // Cleanup
-    page.on("dialog", (dialog) => dialog.accept());
+    adminPage.on("dialog", (dialog) => dialog.accept());
     await adminNomSection
       .getByRole("button", { name: /delete.*NominateFor/i })
       .click();
   });
 
-  test("admin delete requires confirmation", async ({ page }) => {
+  test("admin delete requires confirmation", async ({ page, browser }) => {
     // Alice nominates
     await page.goto(server.clubUrl);
     await page.getByRole("button", { name: "Alice" }).click();
@@ -333,19 +330,19 @@ test.describe("Phase 8: Book management", () => {
     await nomSection.getByRole("button", { name: "Nominate" }).click();
 
     // Admin tries to delete
-    await page.goto(server.adminUrl);
-    const adminNomSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Nominated Books" }),
+    const adminPage = await openAdminPage(browser, server);
+    const adminNomSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Nominated Books" }),
     });
 
     // Dismiss delete - book should remain
-    page.on("dialog", (dialog) => dialog.dismiss());
+    adminPage.on("dialog", (dialog) => dialog.dismiss());
     await adminNomSection.getByRole("button", { name: /delete/i }).click();
     await expect(adminNomSection.getByText("AdminDel Book")).toBeVisible();
 
     // Accept delete
-    page.removeAllListeners("dialog");
-    page.on("dialog", (dialog) => dialog.accept());
+    adminPage.removeAllListeners("dialog");
+    adminPage.on("dialog", (dialog) => dialog.accept());
     await adminNomSection.getByRole("button", { name: /delete/i }).click();
     await expect(
       adminNomSection.getByText("No nominations yet."),

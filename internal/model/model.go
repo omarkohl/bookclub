@@ -3,14 +3,23 @@ package model
 import "time"
 
 type Settings struct {
-	CreditBudget int    `json:"credit_budget"`
-	VotingState  string `json:"voting_state"`
-	PinsEnabled  bool   `json:"pins_enabled"`
+	CreditBudget       int    `json:"credit_budget"`
+	VotingState        string `json:"voting_state"`
+	RequireLoginMethod bool   `json:"require_login_method"`
+	// EmailEnabled is not stored: it is true when SMTP is configured.
+	EmailEnabled bool `json:"email_enabled"`
 }
 
 type Participant struct {
-	ID        int       `json:"id"`
-	Name      string    `json:"name"`
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	HasPassword bool   `json:"has_password"`
+	IsAdmin     bool   `json:"is_admin"`
+	// Email is the confirmed address. Only its owner and admins may see it.
+	Email string `json:"email,omitempty"`
+	// CanEmail is not stored: it is true when the participant has an address
+	// and email is configured, so that the login form can offer a link.
+	CanEmail  bool      `json:"can_email"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
