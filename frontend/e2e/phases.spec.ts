@@ -63,6 +63,10 @@ test("admin sets deadlines; members see them in club time", async ({
 }) => {
   const adminPage = await openAdminPage(browser, server);
   await adminPage.getByRole("button", { name: "Nominating" }).click();
+  // The schedule form resets when the phase changes; wait for that first.
+  await expect(
+    adminPage.getByRole("button", { name: "Nominating" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await adminPage.getByLabel("Time zone").fill("Europe/Berlin");
   await adminPage.getByLabel("Nominating ends").fill("2099-01-10T18:00");
   await adminPage.getByLabel("Voting ends").fill("2099-01-17T18:00");
