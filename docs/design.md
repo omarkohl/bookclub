@@ -208,7 +208,7 @@ Each user gets a configurable credit budget (default: 100). Users distribute int
 - Users are warned if they don't use all credits, but it's allowed.
 - Server-side validation always enforced. Input constraints (max lengths, credit bounds, etc.) are validated at the API layer and return descriptive 400 errors — not left to DB constraint failures.
 - Tie-breaking is out of scope — the group decides.
-- An optional info box explains QV and why it's used.
+- A "?" help button explains QV and why it's used. Help buttons also explain phases, nominations, the backlog and login methods (texts in `frontend/src/help.ts`).
 
 ## User Flow
 
