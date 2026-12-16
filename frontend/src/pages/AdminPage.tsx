@@ -60,6 +60,33 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
+  const requireLoginMethodMutation = useMutation({
+    mutationFn: async (required: boolean) => {
+      const res = await fetch(`${apiBase}/settings`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...settings, require_login_method: required }),
+      });
+      if (!res.ok) throw new Error("Failed to update settings");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+    },
+  });
+
+  const clearPasswordMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`${apiBase}/participants/${id}/clear-password`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to clear password");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+    },
+  });
+
   const previewBudgetMutation = useMutation({
     mutationFn: async (newBudget: number) => {
       const res = await fetch(
@@ -463,6 +490,27 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
         </section>
       )}
 
+      {settings && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">Login</h2>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={settings.require_login_method}
+              onChange={(e) =>
+                requireLoginMethodMutation.mutate(e.target.checked)
+              }
+              disabled={requireLoginMethodMutation.isPending}
+            />
+            Require a password for everyone
+          </label>
+          <p className="mt-1 text-xs text-stone-500">
+            When on, participants without a password must set one before they
+            can use the app.
+          </p>
+        </section>
+      )}
+
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Participants</h2>
 
@@ -504,14 +552,33 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 className="flex items-center justify-between px-4 py-3"
               >
                 <span className="text-sm font-medium">{p.name}</span>
-                <button
-                  onClick={() => deleteMutation.mutate(p.id)}
-                  disabled={deleteMutation.isPending}
-                  aria-label={`Delete ${p.name}`}
-                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
-                >
-                  <TrashIcon /> Delete
-                </button>
+                <span className="flex items-center gap-1">
+                  {p.has_password && (
+                    <button
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Clear ${p.name}'s password and log them out everywhere?`,
+                          )
+                        )
+                          clearPasswordMutation.mutate(p.id);
+                      }}
+                      disabled={clearPasswordMutation.isPending}
+                      aria-label={`Clear password of ${p.name}`}
+                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                    >
+                      Clear password
+                    </button>
+                  )}
+                  <button
+                    onClick={() => deleteMutation.mutate(p.id)}
+                    disabled={deleteMutation.isPending}
+                    aria-label={`Delete ${p.name}`}
+                    className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    <TrashIcon /> Delete
+                  </button>
+                </span>
               </li>
             ))}
           </ul>

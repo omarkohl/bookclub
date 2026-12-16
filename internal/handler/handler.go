@@ -49,6 +49,7 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	bs := store.NewBookStore(db)
 	vs := store.NewVoteStore(db)
 	sess := store.NewSessionStore(db)
+	lim := newLimiter()
 
 	// Public version endpoint.
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +63,9 @@ func New(db *sql.DB, clubSecret, adminSecret, version, buildDate string) http.Ha
 	apiPrefix := "/api/" + clubSecret + "/"
 	adminPrefix := apiPrefix + "admin/" + adminSecret + "/"
 
-	registerAuthRoutes(mux, apiPrefix, ps, sess)
+	registerPasswordRoutes(mux, apiPrefix, adminPrefix, ps, ss, sess, lim)
+
+	registerAuthRoutes(mux, apiPrefix, ps, ss, sess, lim)
 
 	mux.HandleFunc(apiPrefix+"health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

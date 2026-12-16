@@ -56,10 +56,20 @@ Every participant logs in and gets a server-side session. The server never trust
 - Sessions are stored as SHA-256 hashes of the token. Use extends the expiry (sliding, at most one write per hour). Expired sessions are removed hourly.
 - All user endpoints except `participants`, `login`, `logout` and `health` require a session.
 
+### Passwords
+
+Passwords are optional. Each participant can set, change or remove their own password in the Account panel.
+
+- At least 8 characters, at most 72 bytes (bcrypt limit). No other rules. bcrypt cost 12.
+- A participant with a password must send it at login (`password_required`). Wrong passwords answer `invalid_password`. After 5 failures the participant is locked out for 1 minute (429 `locked_out`, in memory).
+- Changing the password ends all other sessions of the participant.
+- Admin setting **require login method**: participants without a password must set one at login (`setup_required`, then send `new_password`). They cannot remove their only login method while it is on.
+- The admin can clear a participant's password. This also ends all of their sessions.
+
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.
-- Anyone with the club URL can log in as any participant by selecting their name.
+- Anyone with the club URL can log in as any participant who has no password by selecting their name.
 - The admin URL contains the club secret, so anyone who sees it also has user access.
 - The admin can peek at results by toggling to "revealed" and back — this is by design for a small trusted group.
 
@@ -74,13 +84,12 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 **settings** — single row enforced by `id INTEGER PRIMARY KEY CHECK(id = 1)`
 - `credit_budget` (integer, default: 100)
 - `voting_state` (text, CHECK: `open` | `revealed`, default: `open`)
-- `pins_enabled` (boolean, default: false)
-- `admin_pin_hash` (text, nullable)
+- `require_login_method` (boolean, default: false)
 
 **participants**
 - `id` (integer, PK)
 - `name` (text, unique, max 100 chars)
-- `pin_hash` (text, nullable)
+- `password_hash` (text, nullable) — bcrypt
 - `created_at` (timestamp)
 
 **books**

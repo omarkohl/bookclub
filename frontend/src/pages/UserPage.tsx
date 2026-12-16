@@ -19,10 +19,18 @@ import {
   XIcon,
 } from "../components/Icons";
 import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
+import { AccountPanel } from "../components/AccountPanel";
 
 export function UserPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
   const [loginError, setLoginError] = useState("");
+  // Set when the selected participant must send a password (or set one).
+  const [pending, setPending] = useState<{
+    participant: Participant;
+    mode: "password" | "setup";
+  } | null>(null);
+  const [password, setPassword] = useState("");
+  const [showAccount, setShowAccount] = useState(false);
 
   // The session cookie is the identity. /me answers who we are (null = logged out).
   const { data: me, isLoading: meLoading } = useQuery<Participant | null>({
@@ -85,18 +93,38 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     [books, selectedParticipant],
   );
 
-  const handleSelect = async (id: number) => {
+  const login = async (
+    participant: Participant,
+    extra: { password?: string; new_password?: string } = {},
+  ) => {
     setLoginError("");
     const res = await fetch(`${apiBase}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ participant_id: id }),
+      body: JSON.stringify({ participant_id: participant.id, ...extra }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      setLoginError(body.error || "Login failed");
+      switch (body.error) {
+        case "password_required":
+          setPending({ participant, mode: "password" });
+          break;
+        case "setup_required":
+          setPending({ participant, mode: "setup" });
+          break;
+        case "invalid_password":
+          setLoginError("Wrong password.");
+          break;
+        case "locked_out":
+          setLoginError("Too many wrong attempts. Wait one minute.");
+          break;
+        default:
+          setLoginError(body.error || "Login failed");
+      }
       return;
     }
+    setPending(null);
+    setPassword("");
     // Drop data cached for a previous user before showing the new one.
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
     queryClient.setQueryData(["me"], await res.json());
@@ -140,7 +168,11 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           {participants.map((p) => (
             <li key={p.id}>
               <button
-                onClick={() => handleSelect(p.id)}
+                onClick={() => {
+                  setPending(null);
+                  setPassword("");
+                  login(p);
+                }}
                 className="w-full rounded-lg border border-stone-200 bg-white px-4 py-3 text-left font-medium transition-colors hover:border-stone-300 hover:bg-stone-50 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               >
                 {p.name}
@@ -148,6 +180,48 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             </li>
           ))}
         </ul>
+        {pending && (
+          <form
+            className="mt-6 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              login(
+                pending.participant,
+                pending.mode === "password"
+                  ? { password }
+                  : { new_password: password },
+              );
+            }}
+          >
+            <p className="text-sm text-stone-600">
+              {pending.mode === "password"
+                ? `Enter the password for ${pending.participant.name}.`
+                : `${pending.participant.name}, this club requires a password. Choose one (at least 8 characters).`}
+            </p>
+            <input
+              type="password"
+              autoFocus
+              autoComplete={
+                pending.mode === "password"
+                  ? "current-password"
+                  : "new-password"
+              }
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              aria-label={
+                pending.mode === "password" ? "Password" : "New password"
+              }
+              className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            />
+            <button
+              type="submit"
+              disabled={!password}
+              className="w-full rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+            >
+              Log in
+            </button>
+          </form>
+        )}
         {loginError && (
           <p role="alert" className="mt-4 text-center text-sm text-red-600">
             {loginError}
@@ -163,10 +237,17 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     <div className="mx-auto max-w-2xl px-4 py-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold tracking-tight">Book Club</h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <span className="text-sm text-stone-500">
             {selectedParticipant.name}
           </span>
+          <button
+            onClick={() => setShowAccount((v) => !v)}
+            aria-expanded={showAccount}
+            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+          >
+            Account
+          </button>
           <button
             onClick={() => logout(false)}
             className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
@@ -182,6 +263,10 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           </button>
         </div>
       </div>
+
+      {showAccount && (
+        <AccountPanel apiBase={apiBase} me={selectedParticipant} />
+      )}
 
       {!isRevealed && (
         <NominationSection

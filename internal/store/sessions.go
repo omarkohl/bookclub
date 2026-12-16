@@ -93,6 +93,14 @@ func (s *SessionStore) DeleteByParticipant(participantID int) error {
 	return err
 }
 
+// DeleteOthers ends all sessions of a participant except the given one.
+func (s *SessionStore) DeleteOthers(participantID int, keepToken string) error {
+	_, err := s.db.Exec(
+		"DELETE FROM sessions WHERE participant_id = ? AND token_hash != ?", participantID, HashToken(keepToken),
+	)
+	return err
+}
+
 // DeleteExpired removes expired sessions and returns how many were removed.
 func (s *SessionStore) DeleteExpired() (int, error) {
 	res, err := s.db.Exec("DELETE FROM sessions WHERE expires_at <= ?", time.Now().Unix())
