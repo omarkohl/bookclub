@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/model"
@@ -71,6 +72,10 @@ type Config struct {
 	Mailer mail.Sender
 	// BaseURL is the public URL of the app (no trailing slash), used in email links.
 	BaseURL string
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+	// DefaultTimezone is the club time zone until an admin sets one; "" means UTC.
+	DefaultTimezone string
 }
 
 // New creates the root HTTP handler with API routes and SPA serving.
@@ -78,6 +83,21 @@ func New(db *sql.DB, cfg Config) http.Handler {
 	clubSecret, version, buildDate := cfg.ClubSecret, cfg.Version, cfg.BuildDate
 	if cfg.BcryptCost == 0 {
 		cfg.BcryptCost = DefaultBcryptCost
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.DefaultTimezone == "" {
+		cfg.DefaultTimezone = "UTC"
+	}
+	// present fills the computed settings fields for a response.
+	present := func(s *model.Settings) *model.Settings {
+		s.EmailEnabled = cfg.Mailer != nil
+		if s.Timezone == "" {
+			s.Timezone = cfg.DefaultTimezone
+		}
+		inClubTime(s)
+		return s
 	}
 	mux := http.NewServeMux()
 	// Admin routes live on their own mux behind requireAdmin.
@@ -220,8 +240,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusInternalServerError, "failed to get settings")
 				return
 			}
-			s.EmailEnabled = cfg.Mailer != nil
-			writeJSON(w, http.StatusOK, s)
+			writeJSON(w, http.StatusOK, present(s))
 		case http.MethodPut:
 			var req model.Settings
 			if err := decodeJSON(r, &req); err != nil {
@@ -250,8 +269,12 @@ func New(db *sql.DB, cfg Config) http.Handler {
 					return
 				}
 			}
-			s, _ := ss.Get()
-			s.EmailEnabled = cfg.Mailer != nil
+			s, err := ss.Get()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to get settings")
+				return
+			}
+			present(s)
 			writeJSON(w, http.StatusOK, struct {
 				model.Settings
 				AffectedUsers int `json:"affected_users"`
@@ -261,31 +284,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		}
 	})
 
-	// Admin API: change the phase (any direction).
-	adminMux.HandleFunc("PUT "+adminPrefix+"phase", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Phase string `json:"phase"`
-		}
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON")
-			return
-		}
-		if !model.ValidPhase(req.Phase) {
-			writeError(w, http.StatusBadRequest, "phase must be nominating, voting or revealed")
-			return
-		}
-		if _, err := ss.SetPhase(req.Phase); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to set phase")
-			return
-		}
-		s, err := ss.Get()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to get settings")
-			return
-		}
-		s.EmailEnabled = cfg.Mailer != nil
-		writeJSON(w, http.StatusOK, s)
-	})
+	registerScheduleRoutes(adminMux, adminPrefix, ss, present, cfg.Now)
 
 	// Admin API: preview credit budget change.
 	adminMux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {
@@ -574,8 +573,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			writeError(w, http.StatusInternalServerError, "failed to get settings")
 			return
 		}
-		s.EmailEnabled = cfg.Mailer != nil
-		writeJSON(w, http.StatusOK, s)
+		writeJSON(w, http.StatusOK, present(s))
 	}))
 
 	// User API: votes.

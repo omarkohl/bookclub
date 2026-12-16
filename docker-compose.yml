@@ -13,6 +13,7 @@ services:
       BOOKCLUB_SMTP_FROM: ${BOOKCLUB_SMTP_FROM:-}
       BOOKCLUB_SMTP_TLS: ${BOOKCLUB_SMTP_TLS:-starttls}
       BOOKCLUB_DB_PATH: /data/bookclub.db
+      TZ: ${TZ:-UTC}
     volumes:
       - bookclub-data:/data
     restart: unless-stopped
