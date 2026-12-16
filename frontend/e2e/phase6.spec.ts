@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import {
+  startServer,
+  type TestServer,
+  userFetch,
+  openAdminPage,
+} from "./helpers";
 
 let server: TestServer;
 
@@ -14,16 +19,17 @@ test.afterAll(() => {
 test.describe("Phase 6: Admin Participant & Book Management", () => {
   test("admin removes participant — cascades nomination and votes", async ({
     page,
+    browser,
   }) => {
     const adminApi = server.adminApiBase;
 
     // Setup via API: add participants
-    await fetch(`${adminApi}/participants`, {
+    await server.adminFetch(`${adminApi}/participants`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Alice" }),
     });
-    await fetch(`${adminApi}/participants`, {
+    await server.adminFetch(`${adminApi}/participants`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Bob" }),
@@ -39,72 +45,67 @@ test.describe("Phase 6: Admin Participant & Book Management", () => {
     ).id;
 
     // Both nominate books
-    await fetch(`${server.apiBase}/books`, {
+    await userFetch(server, aliceId, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Dune",
         authors: "Frank Herbert",
-        participant_id: aliceId,
       }),
     });
-    await fetch(`${server.apiBase}/books`, {
+    await userFetch(server, bobId, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Neuromancer",
         authors: "William Gibson",
-        participant_id: bobId,
       }),
     });
 
     // Bob votes on Alice's book
-    const booksRes = await fetch(`${server.apiBase}/books`);
+    const booksRes = await userFetch(server, aliceId, "/books");
     const books = await booksRes.json();
-    const duneId = books.find(
-      (b: { title: string }) => b.title === "Dune",
-    ).id;
+    const duneId = books.find((b: { title: string }) => b.title === "Dune").id;
 
-    await fetch(`${server.apiBase}/votes`, {
+    await userFetch(server, bobId, "/votes", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        participant_id: bobId,
         votes: [{ book_id: duneId, credits: 25 }],
       }),
     });
 
     // Admin removes Alice via UI
-    await page.goto(server.adminUrl);
+    const adminPage = await openAdminPage(browser, server);
     await expect(
-      page.getByRole("button", { name: "Delete Alice" }),
+      adminPage.getByRole("button", { name: "Delete Alice" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Delete Alice" }).click();
+    await adminPage.getByRole("button", { name: "Delete Alice" }).click();
 
     // Alice should disappear from participant list
     await expect(
-      page.getByRole("button", { name: "Delete Alice" }),
+      adminPage.getByRole("button", { name: "Delete Alice" }),
     ).not.toBeVisible();
     // Bob should still be there
     await expect(
-      page.getByRole("button", { name: "Delete Bob" }),
+      adminPage.getByRole("button", { name: "Delete Bob" }),
     ).toBeVisible();
 
     // Alice's nomination (Dune) should move to backlog
-    const nominatedSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Nominated Books" }),
+    const nominatedSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Nominated Books" }),
     });
     await expect(nominatedSection.getByText("Dune")).not.toBeVisible();
     // Bob's nomination should still be there
     await expect(nominatedSection.getByText("Neuromancer")).toBeVisible();
 
     // Dune should now appear in the backlog
-    const backlogSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Backlog" }),
+    const backlogSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Backlog" }),
     });
     await expect(backlogSection.getByText("Dune")).toBeVisible();
 
-    // Bob's votes on Dune should be cleared — verify via user page
+    // Bob's votes on Dune should be cleared — verify via user adminPage
     await page.goto(server.clubUrl);
     await page.getByRole("button", { name: "Bob" }).click();
 

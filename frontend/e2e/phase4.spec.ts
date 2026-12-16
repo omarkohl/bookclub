@@ -1,19 +1,25 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import {
+  startServer,
+  type TestServer,
+  userFetch,
+  openAdminPage,
+} from "./helpers";
 
 let server: TestServer;
+let aliceId: number;
 
 test.beforeAll(async () => {
   server = await startServer({ port: 18300 });
 
   // Setup: create participants and nominations
   const adminApi = server.adminApiBase;
-  await fetch(`${adminApi}/participants`, {
+  await server.adminFetch(`${adminApi}/participants`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "Alice" }),
   });
-  await fetch(`${adminApi}/participants`, {
+  await server.adminFetch(`${adminApi}/participants`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: "Bob" }),
@@ -23,40 +29,36 @@ test.beforeAll(async () => {
   const participants = await res.json();
   const alice = participants.find((p: { name: string }) => p.name === "Alice");
   const bob = participants.find((p: { name: string }) => p.name === "Bob");
+  aliceId = alice.id;
 
   // Both nominate books
-  await fetch(`${server.apiBase}/books`, {
+  await userFetch(server, alice.id, "/books", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Dune",
       authors: "Frank Herbert",
-      participant_id: alice.id,
     }),
   });
-  await fetch(`${server.apiBase}/books`, {
+  await userFetch(server, bob.id, "/books", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: "Neuromancer",
       authors: "William Gibson",
-      participant_id: bob.id,
     }),
   });
 
   // Alice votes
-  const booksRes = await fetch(`${server.apiBase}/books`);
+  const booksRes = await userFetch(server, alice.id, "/books");
   const books = await booksRes.json();
   const dune = books.find((b: { title: string }) => b.title === "Dune");
-  const neuro = books.find(
-    (b: { title: string }) => b.title === "Neuromancer",
-  );
+  const neuro = books.find((b: { title: string }) => b.title === "Neuromancer");
 
-  await fetch(`${server.apiBase}/votes`, {
+  await userFetch(server, alice.id, "/votes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      participant_id: alice.id,
       votes: [
         { book_id: dune.id, credits: 25 },
         { book_id: neuro.id, credits: 9 },
@@ -65,11 +67,10 @@ test.beforeAll(async () => {
   });
 
   // Bob votes
-  await fetch(`${server.apiBase}/votes`, {
+  await userFetch(server, bob.id, "/votes", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      participant_id: bob.id,
       votes: [
         { book_id: dune.id, credits: 4 },
         { book_id: neuro.id, credits: 36 },
@@ -85,15 +86,16 @@ test.afterAll(() => {
 test.describe("Phase 4: Voting State & Results", () => {
   test("admin toggles voting state and user sees results", async ({
     page,
+    browser,
   }) => {
     // Admin reveals results
-    await page.goto(server.adminUrl);
+    const adminPage = await openAdminPage(browser, server);
     await expect(
-      page.getByRole("button", { name: "Reveal Results" }),
+      adminPage.getByRole("button", { name: "Reveal Results" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Reveal Results" }).click();
+    await adminPage.getByRole("button", { name: "Reveal Results" }).click();
     await expect(
-      page.getByRole("button", { name: "Reopen Voting" }),
+      adminPage.getByRole("button", { name: "Reopen Voting" }),
     ).toBeVisible();
 
     // User sees scores (not vote inputs)
@@ -120,13 +122,12 @@ test.describe("Phase 4: Voting State & Results", () => {
 
   test("nominations are frozen when results revealed", async () => {
     // Try to nominate via API — should be rejected
-    const res = await fetch(`${server.apiBase}/books`, {
+    const res = await userFetch(server, aliceId, "/books", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title: "Forbidden Book",
         authors: "Nobody",
-        participant_id: 1,
       }),
     });
     expect(res.status).toBe(409);
@@ -134,23 +135,25 @@ test.describe("Phase 4: Voting State & Results", () => {
 
   test("voting is locked when results revealed", async () => {
     // Try to vote via API — should be rejected
-    const res = await fetch(`${server.apiBase}/votes`, {
+    const res = await userFetch(server, aliceId, "/votes", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        participant_id: 1,
         votes: [{ book_id: 1, credits: 10 }],
       }),
     });
     expect(res.status).toBe(409);
   });
 
-  test("admin reopens voting and user can vote again", async ({ page }) => {
+  test("admin reopens voting and user can vote again", async ({
+    page,
+    browser,
+  }) => {
     // Admin reopens
-    await page.goto(server.adminUrl);
-    await page.getByRole("button", { name: "Reopen Voting" }).click();
+    const adminPage = await openAdminPage(browser, server);
+    await adminPage.getByRole("button", { name: "Reopen Voting" }).click();
     await expect(
-      page.getByRole("button", { name: "Reveal Results" }),
+      adminPage.getByRole("button", { name: "Reveal Results" }),
     ).toBeVisible();
 
     // User can now see vote inputs

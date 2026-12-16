@@ -1,17 +1,22 @@
+export type View = "user" | "admin" | "setup";
+
 /**
- * Parse the URL path to extract club and admin secrets.
+ * Parse the URL path: /{club}/, /{club}/admin/ or /{club}/setup/{token}.
  */
 export function getPathSegments(): {
   clubSecret: string;
-  adminSecret: string | null;
+  view: View;
+  setupToken: string | null;
 } {
   const parts = window.location.pathname.split("/").filter(Boolean);
   const clubSecret = parts[0] || "";
-  let adminSecret: string | null = null;
-  if (parts[1] === "admin" && parts[2]) {
-    adminSecret = parts[2];
+  if (parts[1] === "admin") {
+    return { clubSecret, view: "admin", setupToken: null };
   }
-  return { clubSecret, adminSecret };
+  if (parts[1] === "setup" && parts[2]) {
+    return { clubSecret, view: "setup", setupToken: parts[2] };
+  }
+  return { clubSecret, view: "user", setupToken: null };
 }
 
 /**
@@ -26,12 +31,30 @@ export function getApiBase(): string {
 }
 
 /**
- * Admin API base: /api/{club_secret}/admin/{admin_secret}
+ * Admin API base: /api/{club_secret}/admin
  */
 export function getAdminApiBase(): string {
   if (import.meta.env.VITE_ADMIN_API_BASE) {
     return import.meta.env.VITE_ADMIN_API_BASE;
   }
-  const { clubSecret, adminSecret } = getPathSegments();
-  return `/api/${clubSecret}/admin/${adminSecret}`;
+  const { clubSecret } = getPathSegments();
+  return `/api/${clubSecret}/admin`;
+}
+
+/** Event sent when the server says the session is missing or expired. */
+export const UNAUTHORIZED_EVENT = "bookclub:unauthorized";
+
+/**
+ * fetch for endpoints that need a session. On 401 it tells the app to show
+ * the login screen again.
+ */
+export async function apiFetch(
+  input: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const res = await fetch(input, init);
+  if (res.status === 401) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+  return res;
 }

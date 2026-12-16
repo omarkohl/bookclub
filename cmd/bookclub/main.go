@@ -1,10 +1,14 @@
 package main
 
 import (
+	"database/sql"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/omar/bookclub/internal/handler"
 	"github.com/omar/bookclub/internal/store"
@@ -19,8 +23,8 @@ var (
 func main() {
 	port := envOr("BOOKCLUB_PORT", "8080")
 	clubSecret := envOr("BOOKCLUB_CLUB_SECRET", "club")
-	adminSecret := envOr("BOOKCLUB_ADMIN_SECRET", "admin")
 	dbPath := envOr("BOOKCLUB_DB_PATH", "bookclub.db")
+	baseURL := strings.TrimRight(envOr("BOOKCLUB_BASE_URL", "http://localhost:"+port), "/")
 
 	db, err := store.New(dbPath)
 	if err != nil {
@@ -28,12 +32,74 @@ func main() {
 	}
 	defer func() { _ = db.Close() }()
 
-	h := handler.New(db, clubSecret, adminSecret, Version, BuildDate)
+	if len(os.Args) > 1 && os.Args[1] == "reset-login" {
+		resetLogin(db, os.Args[2:], baseURL, clubSecret)
+		return
+	}
+
+	if os.Getenv("BOOKCLUB_ADMIN_SECRET") != "" {
+		log.Printf("warning: BOOKCLUB_ADMIN_SECRET is no longer used and can be removed. Admins are participants now.")
+	}
+	logSetupLinkIfNoAdmin(db, baseURL, clubSecret)
+
+	go cleanupSessions(store.NewSessionStore(db))
+
+	h := handler.New(db, handler.Config{
+		ClubSecret: clubSecret,
+		Version:    Version,
+		BuildDate:  BuildDate,
+	})
 
 	addr := fmt.Sprintf(":%s", port)
-	log.Printf("listening on %s (club=/%s/ admin=/%s/admin/%s/)", addr, clubSecret, clubSecret, adminSecret)
+	log.Printf("listening on %s (club=/%s/ admin=/%s/admin/)", addr, clubSecret, clubSecret)
 	if err := http.ListenAndServe(addr, h); err != nil {
 		log.Fatalf("server error: %v", err)
+	}
+}
+
+// logSetupLinkIfNoAdmin prints a one-time link to create the first admin.
+func logSetupLinkIfNoAdmin(db *sql.DB, baseURL, clubSecret string) {
+	n, err := store.NewParticipantStore(db).CountAdmins()
+	if err != nil {
+		log.Fatalf("failed to count admins: %v", err)
+	}
+	if n > 0 {
+		return
+	}
+	token, err := store.NewSetupTokenStore(db).CreateBootstrap()
+	if err != nil {
+		log.Fatalf("failed to create setup link: %v", err)
+	}
+	log.Printf("no admin exists. Open this link to create the first admin: %s/%s/setup/%s", baseURL, clubSecret, token)
+}
+
+// resetLogin implements `bookclub reset-login --name X [--make-admin]`.
+func resetLogin(db *sql.DB, args []string, baseURL, clubSecret string) {
+	fs := flag.NewFlagSet("reset-login", flag.ExitOnError)
+	name := fs.String("name", "", "participant name (required)")
+	makeAdmin := fs.Bool("make-admin", false, "also make the participant an admin")
+	_ = fs.Parse(args)
+	if *name == "" {
+		fs.Usage()
+		os.Exit(2)
+	}
+	token, err := store.ResetLogin(db, *name, *makeAdmin)
+	if err != nil {
+		log.Fatalf("reset-login: %v", err)
+	}
+	fmt.Printf("Password and sessions of %q are cleared.\n", *name)
+	fmt.Printf("Send them this link (valid for %s, single use) to set a new password:\n", store.ResetLinkTTL)
+	fmt.Printf("%s/%s/setup/%s\n", baseURL, clubSecret, token)
+}
+
+// cleanupSessions removes expired sessions every hour.
+func cleanupSessions(sess *store.SessionStore) {
+	for range time.Tick(time.Hour) {
+		if n, err := sess.DeleteExpired(); err != nil {
+			log.Printf("session cleanup: %v", err)
+		} else if n > 0 {
+			log.Printf("session cleanup: removed %d expired sessions", n)
+		}
 	}
 }
 

@@ -12,7 +12,6 @@ import {
   XIcon,
   PlusIcon,
 } from "../components/Icons";
-import { getApiBase } from "../api";
 
 export function AdminPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
@@ -58,6 +57,53 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+    },
+  });
+
+  const requireLoginMethodMutation = useMutation({
+    mutationFn: async (required: boolean) => {
+      const res = await fetch(`${apiBase}/settings`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...settings, require_login_method: required }),
+      });
+      if (!res.ok) throw new Error("Failed to update settings");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+    },
+  });
+
+  const setAdminMutation = useMutation({
+    mutationFn: async ({ id, isAdmin }: { id: number; isAdmin: boolean }) => {
+      const res = await fetch(`${apiBase}/participants/${id}/admin`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_admin: isAdmin }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to change admin rights");
+      }
+    },
+    onSuccess: () => {
+      setError("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const clearPasswordMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`${apiBase}/participants/${id}/clear-password`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to clear password");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
     },
   });
 
@@ -256,8 +302,6 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
-  const clubApiBase = getApiBase();
-
   const addBacklogMutation = useMutation({
     mutationFn: async (data: {
       title: string;
@@ -265,7 +309,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${clubApiBase}/backlog`, {
+      const res = await fetch(`${apiBase}/backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -330,7 +374,15 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-bold tracking-tight">Book Club Admin</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight">Book Club Admin</h1>
+        <a
+          href="../"
+          className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200"
+        >
+          Back to club
+        </a>
+      </div>
 
       {settings && (
         <section className="mt-8">
@@ -466,6 +518,27 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
         </section>
       )}
 
+      {settings && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">Login</h2>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={settings.require_login_method}
+              onChange={(e) =>
+                requireLoginMethodMutation.mutate(e.target.checked)
+              }
+              disabled={requireLoginMethodMutation.isPending}
+            />
+            Require a password for everyone
+          </label>
+          <p className="mt-1 text-xs text-stone-500">
+            When on, participants without a password must set one before they
+            can use the app.
+          </p>
+        </section>
+      )}
+
       <section className="mt-8">
         <h2 className="text-lg font-semibold">Participants</h2>
 
@@ -506,15 +579,54 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 key={p.id}
                 className="flex items-center justify-between px-4 py-3"
               >
-                <span className="text-sm font-medium">{p.name}</span>
-                <button
-                  onClick={() => deleteMutation.mutate(p.id)}
-                  disabled={deleteMutation.isPending}
-                  aria-label={`Delete ${p.name}`}
-                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
-                >
-                  <TrashIcon /> Delete
-                </button>
+                <span className="text-sm font-medium">
+                  {p.name}
+                  {p.is_admin && (
+                    <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">
+                      admin
+                    </span>
+                  )}
+                </span>
+                <span className="flex items-center gap-1">
+                  <button
+                    onClick={() =>
+                      setAdminMutation.mutate({
+                        id: p.id,
+                        isAdmin: !p.is_admin,
+                      })
+                    }
+                    disabled={setAdminMutation.isPending}
+                    aria-label={`${p.is_admin ? "Remove admin rights of" : "Make admin"} ${p.name}`}
+                    className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    {p.is_admin ? "Remove admin" : "Make admin"}
+                  </button>
+                  {p.has_password && (
+                    <button
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Clear ${p.name}'s password and log them out everywhere?`,
+                          )
+                        )
+                          clearPasswordMutation.mutate(p.id);
+                      }}
+                      disabled={clearPasswordMutation.isPending}
+                      aria-label={`Clear password of ${p.name}`}
+                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                    >
+                      Clear password
+                    </button>
+                  )}
+                  <button
+                    onClick={() => deleteMutation.mutate(p.id)}
+                    disabled={deleteMutation.isPending}
+                    aria-label={`Delete ${p.name}`}
+                    className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    <TrashIcon /> Delete
+                  </button>
+                </span>
               </li>
             ))}
           </ul>

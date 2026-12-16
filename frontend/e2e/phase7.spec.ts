@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, openAdminPage } from "./helpers";
 
 let server: TestServer;
 
@@ -14,16 +14,17 @@ test.afterAll(() => {
 test.describe("Phase 7: Backlog", () => {
   test("add to backlog, search, nominate from backlog, replaced nomination goes to backlog", async ({
     page,
+    browser,
   }) => {
     // Setup: admin adds participants
-    await page.goto(server.adminUrl);
-    await page.getByLabel("Participant name").fill("Alice");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("Alice")).toBeVisible();
+    const adminPage = await openAdminPage(browser, server);
+    await adminPage.getByLabel("Participant name").fill("Alice");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(adminPage.getByText("Alice")).toBeVisible();
 
-    await page.getByLabel("Participant name").fill("Bob");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("Bob")).toBeVisible();
+    await adminPage.getByLabel("Participant name").fill("Bob");
+    await adminPage.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(adminPage.getByText("Bob")).toBeVisible();
 
     // User flow: Alice picks identity
     await page.goto(server.clubUrl);
@@ -33,13 +34,17 @@ test.describe("Phase 7: Backlog", () => {
     const backlogSection = page.locator("section").filter({
       has: page.getByRole("heading", { name: "Backlog" }),
     });
-    await expect(backlogSection.getByText("No books in backlog.")).toBeVisible();
+    await expect(
+      backlogSection.getByText("No books in backlog."),
+    ).toBeVisible();
 
     // Add books to backlog
     await backlogSection.getByRole("button", { name: "Add Book" }).click();
     await page.getByLabel("Backlog book title").fill("Dune");
     await page.getByLabel("Backlog author(s)").fill("Frank Herbert");
-    await page.getByLabel("Backlog description").fill("A sci-fi epic about spice");
+    await page
+      .getByLabel("Backlog description")
+      .fill("A sci-fi epic about spice");
     await page.getByRole("button", { name: "Add to Backlog" }).click();
 
     // Form should close, book should appear
@@ -92,9 +97,7 @@ test.describe("Phase 7: Backlog", () => {
     await expect(backlogSection.getByText("Snow Crash")).toBeVisible();
 
     // Nominate from backlog
-    await backlogSection
-      .getByRole("button", { name: "Nominate Dune" })
-      .click();
+    await backlogSection.getByRole("button", { name: "Nominate Dune" }).click();
 
     // Dune should disappear from backlog and appear as nomination
     await expect(backlogSection.getByText("Dune")).not.toBeVisible();
@@ -126,12 +129,12 @@ test.describe("Phase 7: Backlog", () => {
     await expect(backlogSection.getByText("Snow Crash")).not.toBeVisible();
   });
 
-  test("admin backlog search works", async ({ page }) => {
+  test("admin backlog search works", async ({ browser }) => {
     // Books from previous test are still in the DB (same server)
-    await page.goto(server.adminUrl);
+    const adminPage = await openAdminPage(browser, server);
 
-    const backlogSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Backlog" }),
+    const backlogSection = adminPage.locator("section").filter({
+      has: adminPage.getByRole("heading", { name: "Backlog" }),
     });
 
     // Search should filter admin backlog

@@ -1,6 +1,8 @@
 export interface Participant {
   id: number;
   name: string;
+  has_password?: boolean;
+  is_admin?: boolean;
   created_at?: string;
 }
 
@@ -18,7 +20,7 @@ export interface Book {
 export interface Settings {
   credit_budget: number;
   voting_state: string;
-  pins_enabled: boolean;
+  require_login_method: boolean;
 }
 
 export interface Vote {
