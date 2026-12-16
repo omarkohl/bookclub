@@ -250,6 +250,7 @@ func (a *auth) register(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix str
 	}))
 
 	a.registerEmailLoginRoutes(mux, adminMux, apiPrefix, adminPrefix)
+	a.registerLanguageRoutes(mux, apiPrefix)
 	a.registerPasswordRoutes(mux, adminMux, apiPrefix, adminPrefix)
 	a.registerSetupRoutes(mux, apiPrefix)
 	a.registerAdminRoleRoutes(adminMux, adminPrefix)

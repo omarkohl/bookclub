@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import type {
   Participant,
   Book,
@@ -21,22 +22,12 @@ import {
 import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
 import { AccountPanel } from "../components/AccountPanel";
 import { EmailLogin } from "../components/EmailLogin";
-import { PHASES, formatDeadline } from "../phases";
+import { formatDeadline } from "../phases";
 import { BACKLOG_PAGE_SIZE, orderBacklog } from "../backlog";
 import { Help } from "../components/Help";
-import { HELP } from "../help";
-import type { Phase } from "../types";
-
-/** What members can do in each phase, shown above the lists. */
-const PHASE_HINTS: Record<Phase, string> = {
-  nominating:
-    "Nominate a book you want to read. You can already vote; you can change your votes until results are revealed.",
-  voting:
-    "Nominations are closed. Distribute your credits before results are revealed.",
-  revealed: "Results are revealed. Nominating and voting are closed.",
-};
 
 export function UserPage({ apiBase }: { apiBase: string }) {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [loginError, setLoginError] = useState("");
   // Set when the selected participant must send a password (or set one),
@@ -65,6 +56,17 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, [queryClient]);
+
+  // Emails use the language of the UI the member last used.
+  useEffect(() => {
+    if (!me || me.language === i18n.language) return;
+    queryClient.setQueryData(["me"], { ...me, language: i18n.language });
+    void apiFetch(`${apiBase}/language`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language: i18n.language }),
+    });
+  }, [me, i18n.language, apiBase, queryClient]);
 
   const { data: participants = [], isLoading } = useQuery<Participant[]>({
     queryKey: ["participants"],
@@ -143,13 +145,13 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           setPending({ participant, mode: "email" });
           break;
         case "invalid_password":
-          setLoginError("Wrong password.");
+          setLoginError(t("login.wrongPassword"));
           break;
         case "locked_out":
-          setLoginError("Too many wrong attempts. Wait one minute.");
+          setLoginError(t("login.lockedOut"));
           break;
         default:
-          setLoginError(body.error || "Login failed");
+          setLoginError(body.error || t("login.failed"));
       }
       return;
     }
@@ -167,7 +169,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   if (isLoading || meLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-stone-500">Loading...</p>
+        <p className="text-stone-500">{t("common.loading")}</p>
       </div>
     );
   }
@@ -175,10 +177,10 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   if (participants.length === 0) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">Book Club</h1>
-        <p className="mt-4 text-stone-500">
-          No participants have been added yet. Ask your admin to set up.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {t("common.appName")}
+        </h1>
+        <p className="mt-4 text-stone-500">{t("login.noParticipants")}</p>
       </div>
     );
   }
@@ -187,9 +189,11 @@ export function UserPage({ apiBase }: { apiBase: string }) {
     return (
       <div className="mx-auto max-w-sm px-4 py-12">
         <h1 className="text-center text-2xl font-bold tracking-tight">
-          Book Club
+          {t("common.appName")}
         </h1>
-        <h2 className="mt-6 text-center text-stone-500">Who are you?</h2>
+        <h2 className="mt-6 text-center text-stone-500">
+          {t("login.whoAreYou")}
+        </h2>
         <ul className="mt-4 space-y-2">
           {participants.map((p) => (
             <li key={p.id}>
@@ -221,8 +225,10 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           >
             <p className="text-sm text-stone-600">
               {pending.mode === "password"
-                ? `Enter the password for ${pending.participant.name}.`
-                : `${pending.participant.name}, this club requires a password. Choose one (at least 8 characters).`}
+                ? t("login.enterPassword", { name: pending.participant.name })
+                : t("login.choosePassword", {
+                    name: pending.participant.name,
+                  })}
             </p>
             <input
               type="password"
@@ -235,7 +241,9 @@ export function UserPage({ apiBase }: { apiBase: string }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label={
-                pending.mode === "password" ? "Password" : "New password"
+                pending.mode === "password"
+                  ? t("login.password")
+                  : t("login.newPassword")
               }
               className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             />
@@ -244,7 +252,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
               disabled={!password}
               className="w-full rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
             >
-              Log in
+              {t("login.logIn")}
             </button>
           </form>
         )}
@@ -254,8 +262,10 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             <div className="mt-4 space-y-2">
               <p className="text-sm text-stone-600">
                 {pending.mode === "email"
-                  ? `${pending.participant.name}, log in with a link sent to your email address.`
-                  : "Or log in with a link sent to your email address."}
+                  ? t("login.emailRequired", {
+                      name: pending.participant.name,
+                    })
+                  : t("login.orEmail")}
               </p>
               <EmailLogin
                 key={pending.participant.id}
@@ -280,7 +290,9 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">Book Club</h1>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {t("common.appName")}
+        </h1>
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <span className="text-sm text-stone-500">
             {selectedParticipant.name}
@@ -290,7 +302,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
               href="admin/"
               className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             >
-              Admin
+              {t("header.admin")}
             </a>
           )}
           <button
@@ -298,20 +310,20 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             aria-expanded={showAccount}
             className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
-            Account
+            {t("header.account")}
           </button>
           <button
             onClick={() => logout(false)}
             className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
-            Logout
+            {t("header.logout")}
           </button>
           <button
             onClick={() => logout(true)}
-            title="End your sessions on all devices"
+            title={t("header.logoutEverywhereTitle")}
             className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
-            Log out everywhere
+            {t("header.logoutEverywhere")}
           </button>
         </div>
       </div>
@@ -330,20 +342,28 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           className="mt-6 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600"
         >
           <span className="font-semibold text-stone-900">
-            {PHASES.find((p) => p.value === phase)?.label} phase.
+            {t("phase.banner", { phase: t(`phase.${phase}`) })}
           </span>{" "}
-          {PHASE_HINTS[phase]}
-          <Help {...HELP.phases} />
+          {t(`phase.hint.${phase}`)}
+          <Help topic="phases" />
           {settings.nominating_deadline && phase === "nominating" && (
             <span className="mt-1 block">
-              Nominating ends{" "}
-              {formatDeadline(settings.nominating_deadline, settings.timezone)}.
+              {t("phase.nominatingEnds", {
+                deadline: formatDeadline(
+                  settings.nominating_deadline,
+                  settings.timezone,
+                ),
+              })}
             </span>
           )}
           {settings.voting_deadline && phase !== "revealed" && (
             <span className="mt-1 block">
-              Voting ends{" "}
-              {formatDeadline(settings.voting_deadline, settings.timezone)}.
+              {t("phase.votingEnds", {
+                deadline: formatDeadline(
+                  settings.voting_deadline,
+                  settings.timezone,
+                ),
+              })}
             </span>
           )}
         </p>
@@ -386,6 +406,7 @@ function NominationSection({
   myNomination: Book | undefined;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState("");
   const [authors, setAuthors] = useState("");
   const [description, setDescription] = useState("");
@@ -409,7 +430,7 @@ function NominationSection({
       });
       if (!res.ok) {
         const body = await res.json();
-        throw new Error(body.error || "Failed to nominate");
+        throw new Error(body.error || t("nomination.failed"));
       }
       return res.json();
     },
@@ -497,14 +518,14 @@ function NominationSection({
   };
 
   const handleDelete = (bookId: number) => {
-    if (!window.confirm("Are you sure you want to delete this book?")) return;
+    if (!window.confirm(t("common.confirmDeleteBook"))) return;
     deleteMutation.mutate(bookId);
   };
 
   return (
     <section className="mt-8">
       <h2 className="text-lg font-semibold">
-        Your Nomination <Help {...HELP.nominations} />
+        {t("nomination.heading")} <Help topic="nominations" />
       </h2>
       {myNomination ? (
         editing ? (
@@ -531,28 +552,28 @@ function NominationSection({
                   <>
                     <button
                       onClick={() => setEditing(true)}
-                      aria-label="Edit nomination"
+                      aria-label={t("nomination.edit")}
                       className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                     >
-                      <PencilIcon /> Edit
+                      <PencilIcon /> {t("common.edit")}
                     </button>
                     <button
                       onClick={() =>
                         moveToBacklogMutation.mutate(myNomination.id)
                       }
                       disabled={moveToBacklogMutation.isPending}
-                      aria-label="Move to backlog"
+                      aria-label={t("nomination.moveToBacklog")}
                       className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                     >
-                      <ArchiveIcon /> Move to Backlog
+                      <ArchiveIcon /> {t("common.moveToBacklog")}
                     </button>
                     <button
                       onClick={() => handleDelete(myNomination.id)}
                       disabled={deleteMutation.isPending}
-                      aria-label="Delete nomination"
+                      aria-label={t("nomination.delete")}
                       className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                     >
-                      <TrashIcon /> Delete
+                      <TrashIcon /> {t("common.delete")}
                     </button>
                   </>
                 }
@@ -561,9 +582,7 @@ function NominationSection({
           </ul>
         )
       ) : (
-        <p className="mt-2 text-sm text-stone-500">
-          You haven&apos;t nominated a book yet.
-        </p>
+        <p className="mt-2 text-sm text-stone-500">{t("nomination.none")}</p>
       )}
 
       <div className="mt-4">
@@ -574,51 +593,50 @@ function NominationSection({
           >
             {showForm ? (
               <>
-                <XIcon /> Cancel
+                <XIcon /> {t("common.cancel")}
               </>
             ) : (
               <>
-                <PlusIcon /> Nominate a different book
+                <PlusIcon /> {t("nomination.different")}
               </>
             )}
           </button>
         ) : (
           <h3 className="text-sm font-medium text-stone-700">
-            Nominate a book
+            {t("nomination.nominateBook")}
           </h3>
         )}
         {(showForm || !myNomination) && (
           <>
             <p className="mt-1 text-xs text-stone-400">
-              Check the backlog below first — the book might already be there.
-              {myNomination &&
-                " Your current nomination will be moved to the backlog."}
+              {t("nomination.checkBacklog")}
+              {myNomination && t("nomination.willMove")}
             </p>
             <form onSubmit={handleSubmit} className="mt-3 space-y-3">
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Book title"
+                placeholder={t("book.title")}
                 maxLength={500}
-                aria-label="Book title"
+                aria-label={t("book.title")}
                 className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               />
               <input
                 type="text"
                 value={authors}
                 onChange={(e) => setAuthors(e.target.value)}
-                placeholder="Author(s)"
+                placeholder={t("book.authors")}
                 maxLength={500}
-                aria-label="Author(s)"
+                aria-label={t("book.authors")}
                 className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               />
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Description (optional)"
+                placeholder={t("book.descriptionOptional")}
                 maxLength={5000}
-                aria-label="Description"
+                aria-label={t("book.description")}
                 rows={2}
                 className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               />
@@ -626,9 +644,9 @@ function NominationSection({
                 type="url"
                 value={link}
                 onChange={(e) => setLink(e.target.value)}
-                placeholder="Link (optional)"
+                placeholder={t("book.linkOptional")}
                 maxLength={2000}
-                aria-label="Link"
+                aria-label={t("book.link")}
                 className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               />
               <button
@@ -636,7 +654,7 @@ function NominationSection({
                 disabled={nominateMutation.isPending}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
               >
-                <StarIcon /> Nominate
+                <StarIcon /> {t("common.nominate")}
               </button>
             </form>
             {error && (
@@ -660,6 +678,7 @@ function BacklogSection({
   canNominate: boolean;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
+  const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(BACKLOG_PAGE_SIZE);
   const [addedIds, setAddedIds] = useState<number[]>([]);
@@ -794,7 +813,7 @@ function BacklogSection({
   };
 
   const handleDelete = (bookId: number) => {
-    if (!window.confirm("Are you sure you want to delete this book?")) return;
+    if (!window.confirm(t("common.confirmDeleteBook"))) return;
     deleteMutation.mutate(bookId);
   };
 
@@ -802,7 +821,7 @@ function BacklogSection({
     <section className="mt-8">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">
-          Backlog <Help {...HELP.backlog} />
+          {t("backlog.heading")} <Help topic="backlog" />
         </h2>
         <button
           onClick={() => setShowAdd(!showAdd)}
@@ -810,11 +829,11 @@ function BacklogSection({
         >
           {showAdd ? (
             <>
-              <XIcon /> Cancel
+              <XIcon /> {t("common.cancel")}
             </>
           ) : (
             <>
-              <PlusIcon /> Add Book
+              <PlusIcon /> {t("common.addBook")}
             </>
           )}
         </button>
@@ -826,26 +845,26 @@ function BacklogSection({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Book title"
+            placeholder={t("book.title")}
             maxLength={500}
-            aria-label="Backlog book title"
+            aria-label={t("book.backlogTitle")}
             className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
           <input
             type="text"
             value={authors}
             onChange={(e) => setAuthors(e.target.value)}
-            placeholder="Author(s)"
+            placeholder={t("book.authors")}
             maxLength={500}
-            aria-label="Backlog author(s)"
+            aria-label={t("book.backlogAuthors")}
             className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Description (optional)"
+            placeholder={t("book.descriptionOptional")}
             maxLength={5000}
-            aria-label="Backlog description"
+            aria-label={t("book.backlogDescription")}
             rows={2}
             className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
@@ -853,9 +872,9 @@ function BacklogSection({
             type="url"
             value={link}
             onChange={(e) => setLink(e.target.value)}
-            placeholder="Link (optional)"
+            placeholder={t("book.linkOptional")}
             maxLength={2000}
-            aria-label="Backlog link"
+            aria-label={t("book.backlogLink")}
             className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
           <button
@@ -863,7 +882,7 @@ function BacklogSection({
             disabled={addMutation.isPending}
             className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
           >
-            <PlusIcon /> Add to Backlog
+            <PlusIcon /> {t("common.addToBacklog")}
           </button>
         </form>
       )}
@@ -873,15 +892,15 @@ function BacklogSection({
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search backlog..."
-          aria-label="Search backlog"
+          placeholder={t("backlog.search")}
+          aria-label={t("backlog.searchLabel")}
           className="mt-3 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
         />
       )}
 
       {filtered.length === 0 ? (
         <p className="mt-4 text-sm text-stone-500">
-          {backlog.length === 0 ? "No books in backlog." : "No matching books."}
+          {backlog.length === 0 ? t("backlog.empty") : t("backlog.noMatches")}
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
@@ -917,28 +936,32 @@ function BacklogSection({
                     <>
                       <button
                         onClick={() => setEditingId(book.id)}
-                        aria-label={`Edit ${book.title}`}
+                        aria-label={t("book.editNamed", { title: book.title })}
                         className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                       >
-                        <PencilIcon /> Edit
+                        <PencilIcon /> {t("common.edit")}
                       </button>
                       {canNominate && (
                         <button
                           onClick={() => nominateMutation.mutate(book.id)}
                           disabled={nominateMutation.isPending}
-                          aria-label={`Nominate ${book.title}`}
+                          aria-label={t("book.nominateNamed", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                         >
-                          <StarIcon /> Nominate
+                          <StarIcon /> {t("common.nominate")}
                         </button>
                       )}
                       <button
                         onClick={() => handleDelete(book.id)}
                         disabled={deleteMutation.isPending}
-                        aria-label={`Delete ${book.title}`}
+                        aria-label={t("book.deleteNamed", {
+                          title: book.title,
+                        })}
                         className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                       >
-                        <TrashIcon /> Delete
+                        <TrashIcon /> {t("common.delete")}
                       </button>
                     </>
                   }
@@ -953,7 +976,7 @@ function BacklogSection({
           onClick={() => setShown(shown + BACKLOG_PAGE_SIZE)}
           className="mt-3 w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
         >
-          Show more
+          {t("backlog.showMore")}
         </button>
       )}
     </section>
@@ -975,6 +998,7 @@ function VotingSection({
   settings: Settings;
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
+  const { t } = useTranslation();
   const isRevealed = settings.phase === "revealed";
   const [showAlreadySaved, setShowAlreadySaved] = useState(false);
 
@@ -1060,7 +1084,7 @@ function VotingSection({
       });
       if (!res.ok) {
         const body = await res.json();
-        throw new Error(body.error || "Failed to save votes");
+        throw new Error(body.error || t("voting.saveFailed"));
       }
       return res.json();
     },
@@ -1115,12 +1139,13 @@ function VotingSection({
     <section className="mt-8">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">
-          {isRevealed ? "Results" : "Vote"} <Help {...HELP.voting} />
+          {isRevealed ? t("voting.results") : t("voting.vote")}{" "}
+          <Help topic="voting" />
         </h2>
         {!isRevealed && (
           <div className="flex items-center gap-3 text-sm">
             <div>
-              <span className="text-stone-500">Remaining: </span>
+              <span className="text-stone-500">{t("voting.remaining")}</span>
               <span
                 className={`font-semibold ${remaining < 0 ? "text-red-600" : "text-stone-900"}`}
                 data-testid="remaining-credits"
@@ -1133,10 +1158,14 @@ function VotingSection({
               </span>
             </div>
             {voteMutation.isSuccess && !hasChanges && (
-              <span className="text-xs text-green-600">Saved</span>
+              <span className="text-xs text-green-600">
+                {t("voting.saved")}
+              </span>
             )}
             {voteMutation.isPending && (
-              <span className="text-xs text-stone-400">Saving...</span>
+              <span className="text-xs text-stone-400">
+                {t("voting.saving")}
+              </span>
             )}
           </div>
         )}
@@ -1164,10 +1193,13 @@ function VotingSection({
                   <>
                     {book.nominated_by && (
                       <p className="text-xs text-stone-500">
-                        Nominated by{" "}
-                        {participantMap.get(book.nominated_by) ?? "Unknown"}
+                        {t("common.nominatedBy", {
+                          name:
+                            participantMap.get(book.nominated_by) ??
+                            t("common.unknown"),
+                        })}
                         {book.nominated_by === participantId && (
-                          <span className="ml-1">(yours)</span>
+                          <span className="ml-1">{t("voting.yours")}</span>
                         )}
                       </p>
                     )}
@@ -1179,12 +1211,14 @@ function VotingSection({
                       <span className="text-lg font-semibold">
                         {score?.toFixed(2) ?? "0.00"}
                       </span>
-                      <span className="ml-1 text-xs text-stone-400">score</span>
+                      <span className="ml-1 text-xs text-stone-400">
+                        {t("voting.score")}
+                      </span>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2">
                       <label className="sr-only" htmlFor={`credits-${book.id}`}>
-                        Credits for {book.title}
+                        {t("voting.creditsFor", { title: book.title })}
                       </label>
                       <input
                         id={`credits-${book.id}`}
@@ -1196,10 +1230,14 @@ function VotingSection({
                           const val = parseInt(e.target.value) || 0;
                           setCredits(book.id, Math.max(0, val));
                         }}
-                        aria-label={`Credits for ${book.title}`}
+                        aria-label={t("voting.creditsFor", {
+                          title: book.title,
+                        })}
                         className="w-20 rounded-md border border-stone-300 px-3 py-2 text-right text-sm focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                       />
-                      <span className="text-xs text-stone-400">credits</span>
+                      <span className="text-xs text-stone-400">
+                        {t("voting.credits")}
+                      </span>
                     </div>
                   )
                 }
@@ -1212,7 +1250,9 @@ function VotingSection({
                     }
                     className="text-xs text-stone-500 underline hover:text-stone-700"
                   >
-                    {votesExpanded ? "hide breakdown" : "breakdown"}
+                    {votesExpanded
+                      ? t("voting.hideBreakdown")
+                      : t("voting.breakdown")}
                   </button>
                   {votesExpanded && (
                     <ul className="mt-1 space-y-0.5">
@@ -1224,7 +1264,9 @@ function VotingSection({
                             className="flex justify-between text-xs text-stone-500"
                           >
                             <span>{v.participant_name}</span>
-                            <span>{v.credits} credits</span>
+                            <span>
+                              {t("voting.creditsCount", { count: v.credits })}
+                            </span>
                           </li>
                         ))}
                     </ul>
@@ -1241,13 +1283,15 @@ function VotingSection({
           <button
             onClick={handleSave}
             disabled={remaining < 0 || voteMutation.isPending}
-            title={!hasChanges ? "Already saved" : undefined}
+            title={!hasChanges ? t("voting.alreadySaved") : undefined}
             className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50 ${!hasChanges ? "cursor-default bg-stone-400" : "bg-stone-900 hover:bg-stone-800"}`}
           >
-            Save Votes
+            {t("voting.saveVotes")}
           </button>
           {showAlreadySaved && (
-            <span className="text-sm text-stone-500">Already saved</span>
+            <span className="text-sm text-stone-500">
+              {t("voting.alreadySaved")}
+            </span>
           )}
           {voteMutation.isError && (
             <p role="alert" className="text-sm text-red-600">

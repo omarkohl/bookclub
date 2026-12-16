@@ -266,6 +266,12 @@ Handled as a single transaction in application code:
 - Real-time updates not required — data refreshes on page load and on window focus.
 - Favicon, app icons, web manifest and a link preview (Open Graph) image. Sources: `frontend/public/favicon.svg` and `frontend/images/og-image.svg`; `npm run images` renders the PNGs, which are committed. The server makes the `og:image` URL absolute with `BOOKCLUB_BASE_URL`.
 
+### Languages
+- English and German. A switcher at the top of every page; the choice is kept in `localStorage`. Without a choice the first supported browser language is used, else English.
+- Texts live in `frontend/src/locales/` (`en.ts` defines the keys; the type system forces `de.ts` to have the same keys). Email texts live in `internal/i18n` (a test checks that every language has every key).
+- `participants.language` (`en`/`de`, default `en`) sets the language of a participant's emails. The UI sends its language with `PUT /language` when a logged-in member uses it, so emails follow the language the member last used. Only the participant and admins see it.
+- Server error messages are English only.
+
 ## Testing Strategy
 
 Strict TDD: write a failing test first, then implement.

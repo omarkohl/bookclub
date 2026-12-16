@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { deadlineInputValue } from "../phases";
 import type { Settings } from "../types";
 
@@ -25,6 +26,7 @@ export function ScheduleForm({
   apiBase: string;
   settings: Settings;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [timezone, setTimezone] = useState(settings.timezone);
   const [nominating, setNominating] = useState(
@@ -48,7 +50,7 @@ export function ScheduleForm({
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || "Failed to save the schedule");
+        throw new Error(body.error || t("admin.failed"));
       }
     },
     onSuccess: () => {
@@ -66,15 +68,14 @@ export function ScheduleForm({
         save.mutate();
       }}
     >
-      <h3 className="text-sm font-medium text-stone-700">Deadlines</h3>
-      <p className="text-xs text-stone-500">
-        Optional. At a deadline the phase changes by itself. Times are in the
-        club time zone.
-      </p>
+      <h3 className="text-sm font-medium text-stone-700">
+        {t("admin.deadlines")}
+      </h3>
+      <p className="text-xs text-stone-500">{t("admin.deadlinesHint")}</p>
       {/* Labels in one column, so that all fields start at the same x. */}
       <div className="grid max-w-md grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
         <label className={labelClass}>
-          <span>Time zone</span>
+          <span>{t("admin.timezone")}</span>
           <input
             list="timezones"
             value={timezone}
@@ -88,7 +89,7 @@ export function ScheduleForm({
           </datalist>
         </label>
         <label className={labelClass}>
-          <span>Nominating ends</span>
+          <span>{t("admin.nominatingEnds")}</span>
           <input
             type="datetime-local"
             value={nominating}
@@ -97,7 +98,7 @@ export function ScheduleForm({
           />
         </label>
         <label className={labelClass}>
-          <span>Voting ends</span>
+          <span>{t("admin.votingEnds")}</span>
           <input
             type="datetime-local"
             value={voting}
@@ -111,7 +112,7 @@ export function ScheduleForm({
         disabled={save.isPending}
         className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
       >
-        Save deadlines
+        {t("admin.saveDeadlines")}
       </button>
       {save.isError && (
         <p role="alert" className="text-sm text-red-600">
@@ -120,7 +121,7 @@ export function ScheduleForm({
       )}
       {saved && (
         <p role="status" className="text-sm text-green-700">
-          Deadlines saved.
+          {t("admin.deadlinesSaved")}
         </p>
       )}
     </form>

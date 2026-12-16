@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Book } from "../types";
 import { CheckIcon, XIcon } from "./Icons";
 
@@ -18,6 +19,7 @@ export function BookEditForm({
   onCancel: () => void;
   isPending: boolean;
 }) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState(book.title);
   const [authors, setAuthors] = useState(book.authors);
   const [description, setDescription] = useState(book.description ?? "");
@@ -42,26 +44,26 @@ export function BookEditForm({
         type="text"
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Book title"
+        placeholder={t("book.title")}
         maxLength={500}
-        aria-label="Edit book title"
+        aria-label={t("book.editTitle")}
         className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
       />
       <input
         type="text"
         value={authors}
         onChange={(e) => setAuthors(e.target.value)}
-        placeholder="Author(s)"
+        placeholder={t("book.authors")}
         maxLength={500}
-        aria-label="Edit author(s)"
+        aria-label={t("book.editAuthors")}
         className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
       />
       <textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="Description (optional)"
+        placeholder={t("book.descriptionOptional")}
         maxLength={5000}
-        aria-label="Edit description"
+        aria-label={t("book.editDescription")}
         rows={2}
         className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
       />
@@ -69,9 +71,9 @@ export function BookEditForm({
         type="url"
         value={link}
         onChange={(e) => setLink(e.target.value)}
-        placeholder="Link (optional)"
+        placeholder={t("book.linkOptional")}
         maxLength={2000}
-        aria-label="Edit link"
+        aria-label={t("book.editLink")}
         className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
       />
       <div className="flex gap-2">
@@ -80,14 +82,14 @@ export function BookEditForm({
           disabled={isPending}
           className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
         >
-          <CheckIcon /> Save
+          <CheckIcon /> {t("common.save")}
         </button>
         <button
           type="button"
           onClick={onCancel}
           className="inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
         >
-          <XIcon /> Cancel
+          <XIcon /> {t("common.cancel")}
         </button>
       </div>
     </form>

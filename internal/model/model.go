@@ -41,7 +41,10 @@ type Participant struct {
 	Email string `json:"email,omitempty"`
 	// CanEmail is not stored: it is true when the participant has an address
 	// and email is configured, so that the login form can offer a link.
-	CanEmail  bool      `json:"can_email"`
+	CanEmail bool `json:"can_email"`
+	// Language is the language of the participant's emails: en or de.
+	// Only its owner and admins see it.
+	Language  string    `json:"language,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

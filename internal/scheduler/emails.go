@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omar/bookclub/internal/i18n"
 	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/model"
 	"github.com/omar/bookclub/internal/store"
@@ -63,53 +64,53 @@ func formatDeadline(d *time.Time, tz string) string {
 	return d.In(loc).Format("2006-01-02 15:04") + " (" + tz + ")"
 }
 
-// compose builds one reminder email. Results are never in emails.
+// compose builds one reminder email in the recipient's language. Results
+// are never in emails.
 func (s *Scheduler) compose(kind string, r store.Recipient, st *model.Settings, token string) mail.Message {
+	lang := r.Language
 	clubURL := s.cfg.BaseURL + "/" + s.cfg.Club + "/"
-	credits := fmt.Sprintf("You have used %d of %d credits.", r.CreditsUsed, st.CreditBudget)
-	var subject string
+	subject := i18n.T(lang, kind)
 	var lines []string
 	switch kind {
 	case model.NotifyNominatingStarted:
-		subject = "Nominations are open"
-		lines = []string{"A new round has started. Nominate a book you want to read. You can also vote already."}
+		lines = []string{i18n.T(lang, "nominating_started_body")}
 		if st.NominatingDeadline != nil {
-			lines = append(lines, "Nominations close on "+formatDeadline(st.NominatingDeadline, st.Timezone)+".")
+			lines = append(lines, i18n.T(lang, "nominations_close_on", formatDeadline(st.NominatingDeadline, st.Timezone)))
 		}
 	case model.NotifyNominatingReminder:
-		subject = "Nominations close soon"
 		lines = []string{
-			"You have not nominated a book yet.",
-			"Nominations close on " + formatDeadline(st.NominatingDeadline, st.Timezone) + ".",
+			i18n.T(lang, "nominating_reminder_body"),
+			i18n.T(lang, "nominations_close_on", formatDeadline(st.NominatingDeadline, st.Timezone)),
 		}
 	case model.NotifyVotingStarted:
-		subject = "Voting has started"
-		lines = []string{"Nominations are closed. Distribute your credits.", credits}
+		lines = []string{
+			i18n.T(lang, "voting_started_body"),
+			i18n.T(lang, "credits_used", r.CreditsUsed, st.CreditBudget),
+		}
 		if st.VotingDeadline != nil {
-			lines = append(lines, "Voting ends on "+formatDeadline(st.VotingDeadline, st.Timezone)+".")
+			lines = append(lines, i18n.T(lang, "voting_ends_on", formatDeadline(st.VotingDeadline, st.Timezone)))
 		}
 	case model.NotifyVotingReminder:
-		subject = "Voting ends soon"
 		lines = []string{
-			fmt.Sprintf("You have %d of %d credits left.", st.CreditBudget-r.CreditsUsed, st.CreditBudget),
-			"Voting ends on " + formatDeadline(st.VotingDeadline, st.Timezone) + ".",
+			i18n.T(lang, "credits_left", st.CreditBudget-r.CreditsUsed, st.CreditBudget),
+			i18n.T(lang, "voting_ends_on", formatDeadline(st.VotingDeadline, st.Timezone)),
 		}
 	case model.NotifyRevealed:
-		subject = "Results are revealed"
-		lines = []string{"Voting is closed. See which book the club picked."}
+		lines = []string{i18n.T(lang, "revealed_body")}
 	}
 	unsubURL := s.cfg.BaseURL + "/" + s.cfg.Club + "/unsubscribe/" + token
 	apiUnsubURL := s.cfg.BaseURL + "/api/" + s.cfg.Club + "/unsubscribe/" + token
 
-	text := fmt.Sprintf("Hello %s,\n\n%s\n\n%s\n\n-- \nTo stop these emails: %s\n",
-		r.Name, strings.Join(lines, "\n"), clubURL, unsubURL)
+	text := fmt.Sprintf("%s\n\n%s\n\n%s\n\n-- \n%s\n",
+		i18n.T(lang, "hello", r.Name), strings.Join(lines, "\n"), clubURL, i18n.T(lang, "stop_text", unsubURL))
 	var b strings.Builder
-	fmt.Fprintf(&b, "<p>Hello %s,</p>", html.EscapeString(r.Name))
+	fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(i18n.T(lang, "hello", r.Name)))
 	for _, l := range lines {
 		fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(l))
 	}
 	fmt.Fprintf(&b, `<p><a href="%[1]s">%[1]s</a></p>`, html.EscapeString(clubURL))
-	fmt.Fprintf(&b, `<p style="color:#78716c;font-size:12px"><a href="%s">Stop these emails</a></p>`, html.EscapeString(unsubURL))
+	fmt.Fprintf(&b, `<p style="color:#78716c;font-size:12px"><a href="%s">%s</a></p>`,
+		html.EscapeString(unsubURL), html.EscapeString(i18n.T(lang, "stop_link")))
 	return mail.Message{
 		To:      r.Email,
 		Subject: "Book Club: " + subject,

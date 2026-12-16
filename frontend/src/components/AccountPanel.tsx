@@ -1,25 +1,26 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { apiFetch } from "../api";
 import type { Participant } from "../types";
 import { NotificationSettings } from "./NotificationSettings";
 import { Help } from "./Help";
-import { HELP } from "../help";
 
 const inputClass =
   "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2";
 const buttonClass =
   "rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50";
 
-async function errorText(res: Response, fallback: string): Promise<string> {
+async function errorText(res: Response, t: TFunction): Promise<string> {
   const body = await res.json().catch(() => ({}));
   switch (body.error) {
     case "invalid_password":
-      return "Current password is wrong.";
+      return t("account.wrongCurrent");
     case "locked_out":
-      return "Too many wrong attempts. Wait one minute.";
+      return t("login.lockedOut");
     default:
-      return body.error || fallback;
+      return body.error || t("account.saveFailed");
   }
 }
 
@@ -33,6 +34,7 @@ export function AccountPanel({
   me: Participant;
   emailEnabled: boolean;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -60,13 +62,11 @@ export function AccountPanel({
     });
     setBusy(false);
     if (!res.ok) {
-      setError(await errorText(res, "Failed to save password"));
+      setError(await errorText(res, t));
       return;
     }
     done(
-      me.has_password
-        ? "Password changed. Your other devices are logged out."
-        : "Password set.",
+      me.has_password ? t("account.passwordChanged") : t("account.passwordSet"),
     );
   };
 
@@ -80,21 +80,21 @@ export function AccountPanel({
     });
     setBusy(false);
     if (!res.ok) {
-      setError(await errorText(res, "Failed to remove password"));
+      setError(await errorText(res, t));
       return;
     }
-    done("Password removed.");
+    done(t("account.passwordRemoved"));
   };
 
   return (
     <section className="mt-4 rounded-lg border border-stone-200 bg-white p-4">
       <h2 className="font-semibold">
-        Account <Help {...HELP.login} />
+        {t("account.heading")} <Help topic="login" />
       </h2>
       <p className="mt-1 text-sm text-stone-500">
         {me.has_password
-          ? "Your account has a password."
-          : "Set a password so that nobody else can log in as you."}
+          ? t("account.hasPassword")
+          : t("account.setPasswordHint")}
       </p>
       <form onSubmit={save} className="mt-3 space-y-2">
         {me.has_password && (
@@ -103,8 +103,8 @@ export function AccountPanel({
             autoComplete="current-password"
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
-            placeholder="Current password"
-            aria-label="Current password"
+            placeholder={t("account.currentPassword")}
+            aria-label={t("account.currentPassword")}
             className={inputClass}
           />
         )}
@@ -114,8 +114,8 @@ export function AccountPanel({
           minLength={8}
           value={next}
           onChange={(e) => setNext(e.target.value)}
-          placeholder="New password (at least 8 characters)"
-          aria-label="New password"
+          placeholder={t("account.newPasswordHint")}
+          aria-label={t("account.newPassword")}
           className={inputClass}
         />
         <div className="flex gap-2">
@@ -124,7 +124,9 @@ export function AccountPanel({
             disabled={busy || next.length < 8}
             className={buttonClass}
           >
-            {me.has_password ? "Change password" : "Set password"}
+            {me.has_password
+              ? t("account.changePassword")
+              : t("account.setPassword")}
           </button>
           {me.has_password && (
             <button
@@ -133,7 +135,7 @@ export function AccountPanel({
               disabled={busy || !current}
               className="rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
             >
-              Remove password
+              {t("account.removePassword")}
             </button>
           )}
         </div>
@@ -165,6 +167,7 @@ function EmailSection({
   me: Participant;
   emailEnabled: boolean;
 }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -183,12 +186,10 @@ function EmailSection({
     });
     setBusy(false);
     if (!res.ok) {
-      setError(await errorText(res, "Failed to save email address"));
+      setError(await errorText(res, t));
       return;
     }
-    setMessage(
-      `We sent a link to ${email.trim()}. Open it to confirm the address.`,
-    );
+    setMessage(t("account.linkSent", { email: email.trim() }));
     setEmail("");
   };
 
@@ -199,20 +200,25 @@ function EmailSection({
     const res = await apiFetch(`${apiBase}/email`, { method: "DELETE" });
     setBusy(false);
     if (!res.ok) {
-      setError(await errorText(res, "Failed to remove email address"));
+      setError(await errorText(res, t));
       return;
     }
-    setMessage("Email address removed.");
+    setMessage(t("account.emailRemoved"));
     queryClient.invalidateQueries({ queryKey: ["me"] });
   };
 
   return (
     <div className="mt-6 border-t border-stone-200 pt-4">
-      <h3 className="text-sm font-semibold">Email</h3>
+      <h3 className="text-sm font-semibold">{t("account.email")}</h3>
       <p className="mt-1 text-sm text-stone-500">
         {me.email
-          ? `Your address: ${me.email}. You log in with a link sent to it${me.has_password ? " or with your password" : ""}.`
-          : "Add an address to log in with a link sent by email. Only you and the admins can see it."}
+          ? t(
+              me.has_password
+                ? "account.yourAddressAndPassword"
+                : "account.yourAddress",
+              { email: me.email },
+            )
+          : t("account.addAddressHint")}
       </p>
       {emailEnabled && (
         <form onSubmit={save} className="mt-3 space-y-2">
@@ -222,7 +228,7 @@ function EmailSection({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@example.com"
-            aria-label="Email address"
+            aria-label={t("account.emailAddress")}
             className={inputClass}
           />
           <div className="flex gap-2">
@@ -231,7 +237,7 @@ function EmailSection({
               disabled={busy || !email.trim()}
               className={buttonClass}
             >
-              {me.email ? "Change email" : "Add email"}
+              {me.email ? t("account.changeEmail") : t("account.addEmail")}
             </button>
             {me.email && (
               <button
@@ -240,7 +246,7 @@ function EmailSection({
                 disabled={busy}
                 className="rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
               >
-                Remove email
+                {t("account.removeEmail")}
               </button>
             )}
           </div>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../api";
-import { NOTIFICATION_LABELS } from "../notifications";
+import { useTranslation } from "react-i18next";
+import { notificationLabel } from "../notifications";
 
 interface Pref {
   kind: string;
@@ -9,6 +10,7 @@ interface Pref {
 
 /** Turn each kind of reminder email on or off. */
 export function NotificationSettings({ apiBase }: { apiBase: string }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { data: prefs = [] } = useQuery<Pref[]>({
     queryKey: ["notifications"],
@@ -33,7 +35,7 @@ export function NotificationSettings({ apiBase }: { apiBase: string }) {
 
   return (
     <fieldset className="mt-4">
-      <legend className="text-sm font-semibold">Emails</legend>
+      <legend className="text-sm font-semibold">{t("account.emails")}</legend>
       <div className="mt-2 space-y-1">
         {prefs.map((p) => (
           <label
@@ -49,7 +51,7 @@ export function NotificationSettings({ apiBase }: { apiBase: string }) {
                 save.mutate({ kind: p.kind, enabled: e.target.checked })
               }
             />
-            {NOTIFICATION_LABELS[p.kind] ?? p.kind}
+            {notificationLabel(t, p.kind)}
           </label>
         ))}
       </div>

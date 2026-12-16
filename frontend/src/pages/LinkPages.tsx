@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { clubPath } from "../api";
-import { NOTIFICATION_LABELS } from "../notifications";
+import { useTranslation } from "react-i18next";
+import { notificationLabel } from "../notifications";
 
 const buttonClass =
   "rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50";
 
 function Frame({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
   return (
     <div className="mx-auto max-w-sm px-4 py-12 text-center">
-      <h1 className="text-2xl font-bold tracking-tight">Book Club</h1>
+      <h1 className="text-2xl font-bold tracking-tight">
+        {t("common.appName")}
+      </h1>
       <div className="mt-6 space-y-4">{children}</div>
     </div>
   );
@@ -22,6 +26,7 @@ function usePostOnce<T>(url: string): {
   result: T | null;
   error: string;
 } {
+  const { t } = useTranslation();
   const started = useRef(false);
   const [result, setResult] = useState<T | null>(null);
   const [error, setError] = useState("");
@@ -32,12 +37,12 @@ function usePostOnce<T>(url: string): {
       const res = await fetch(url, { method: "POST" });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(body.error || "Something went wrong");
+        setError(body.error || t("common.somethingWrong"));
         return;
       }
       setResult(body);
     })();
-  }, [url]);
+  }, [url, t]);
   return { result, error };
 }
 
@@ -52,6 +57,7 @@ export function LoginLinkPage({
   const { result, error } = usePostOnce<{ result: string; code?: string }>(
     `${apiBase}/login/link/${token}`,
   );
+  const { t } = useTranslation();
   const [hereError, setHereError] = useState("");
 
   useEffect(() => {
@@ -64,7 +70,7 @@ export function LoginLinkPage({
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      setHereError(body.error || "Login failed");
+      setHereError(body.error || t("login.failed"));
       return;
     }
     window.location.replace(clubPath());
@@ -77,7 +83,7 @@ export function LoginLinkPage({
           {error}
         </p>
         <a href={clubPath()} className="text-sm underline">
-          Go to the club page
+          {t("common.goToClub")}
         </a>
       </Frame>
     );
@@ -85,18 +91,16 @@ export function LoginLinkPage({
   if (result?.result === "code") {
     return (
       <Frame>
-        <p className="text-stone-600">
-          Enter this code on the device where you asked for the link:
-        </p>
+        <p className="text-stone-600">{t("links.enterCode")}</p>
         <p
-          aria-label="Login code"
+          aria-label={t("links.loginCode")}
           className="font-mono text-4xl font-bold tracking-widest"
         >
           {result.code}
         </p>
-        <p className="text-sm text-stone-500">This device stays logged out.</p>
+        <p className="text-sm text-stone-500">{t("links.staysLoggedOut")}</p>
         <button onClick={logInHere} className={buttonClass}>
-          Log in on this device instead
+          {t("links.logInHere")}
         </button>
         {hereError && (
           <p role="alert" className="text-sm text-red-600">
@@ -108,7 +112,7 @@ export function LoginLinkPage({
   }
   return (
     <Frame>
-      <p className="text-stone-500">Logging in...</p>
+      <p className="text-stone-500">{t("links.loggingIn")}</p>
     </Frame>
   );
 }
@@ -121,6 +125,7 @@ export function ConfirmEmailPage({
   apiBase: string;
   token: string;
 }) {
+  const { t } = useTranslation();
   const { result, error } = usePostOnce<{ email: string }>(
     `${apiBase}/confirm-email/${token}`,
   );
@@ -133,12 +138,14 @@ export function ConfirmEmailPage({
       )}
       {result && (
         <p role="status" className="text-stone-700">
-          Your email address {result.email} is confirmed.
+          {t("links.confirmed", { email: result.email })}
         </p>
       )}
-      {!error && !result && <p className="text-stone-500">Confirming...</p>}
+      {!error && !result && (
+        <p className="text-stone-500">{t("links.confirming")}</p>
+      )}
       <a href={clubPath()} className="block text-sm underline">
-        Go to the club page
+        {t("common.goToClub")}
       </a>
     </Frame>
   );
@@ -152,6 +159,7 @@ export function UnsubscribePage({
   apiBase: string;
   token: string;
 }) {
+  const { t } = useTranslation();
   const { result, error } = usePostOnce<{ kind: string }>(
     `${apiBase}/unsubscribe/${token}`,
   );
@@ -164,14 +172,16 @@ export function UnsubscribePage({
       )}
       {result && (
         <p role="status" className="text-stone-700">
-          You will no longer get these emails: “
-          {NOTIFICATION_LABELS[result.kind] ?? result.kind}”. You can turn them
-          on again under Account.
+          {t("links.unsubscribed", {
+            kind: notificationLabel(t, result.kind),
+          })}
         </p>
       )}
-      {!error && !result && <p className="text-stone-500">Saving...</p>}
+      {!error && !result && (
+        <p className="text-stone-500">{t("links.saving")}</p>
+      )}
       <a href={clubPath()} className="block text-sm underline">
-        Go to the club page
+        {t("common.goToClub")}
       </a>
     </Frame>
   );
