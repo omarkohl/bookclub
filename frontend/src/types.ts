@@ -6,6 +6,7 @@ export interface Participant {
   /** Shown only to the participant and to admins. */
   email?: string;
   can_email?: boolean;
+  language?: string;
   created_at?: string;
 }
 

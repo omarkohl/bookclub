@@ -7,6 +7,7 @@ A self-hosted book club voting app. Members nominate books and vote using [quadr
 - Optional book backlog for collecting suggestions
 - Simple deployment via Docker with a single volume mount
 - Access via a secret club URL; every member logs in, optionally with a password
+- English and German UI and emails
 
 See [docs/design.md](docs/design.md) for the full design document.
 

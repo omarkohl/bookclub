@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { clubPath } from "../api";
 import type { Participant } from "../types";
 
@@ -21,6 +22,7 @@ export function SetupPage({
   apiBase: string;
   token: string;
 }) {
+  const { t } = useTranslation();
   const [participantId, setParticipantId] = useState<number | "new">("new");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -38,15 +40,17 @@ export function SetupPage({
   });
 
   if (isLoading) {
-    return <p className="py-12 text-center text-stone-500">Loading...</p>;
+    return (
+      <p className="py-12 text-center text-stone-500">{t("common.loading")}</p>
+    );
   }
   if (!info) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">Book Club</h1>
-        <p className="mt-4 text-stone-500">
-          This link is not valid. It was already used or it expired.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {t("common.appName")}
+        </h1>
+        <p className="mt-4 text-stone-500">{t("setup.invalid")}</p>
       </div>
     );
   }
@@ -69,7 +73,7 @@ export function SetupPage({
     setBusy(false);
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      setError(b.error || "Setup failed");
+      setError(b.error || t("setup.failed"));
       return;
     }
     // Leave the one-time link: go to the admin page or the club page.
@@ -80,13 +84,13 @@ export function SetupPage({
   return (
     <div className="mx-auto max-w-sm px-4 py-12">
       <h1 className="text-center text-2xl font-bold tracking-tight">
-        Book Club
+        {t("common.appName")}
       </h1>
       <form onSubmit={submit} className="mt-6 space-y-3">
         {info.kind === "bootstrap" ? (
           <>
             <h2 className="text-center text-stone-600">
-              Create the first admin
+              {t("setup.firstAdmin")}
             </h2>
             {info.participants.length > 0 && (
               <select
@@ -96,10 +100,10 @@ export function SetupPage({
                     e.target.value === "new" ? "new" : Number(e.target.value),
                   )
                 }
-                aria-label="Who becomes admin"
+                aria-label={t("setup.whoBecomesAdmin")}
                 className={inputClass}
               >
-                <option value="new">New participant…</option>
+                <option value="new">{t("setup.newParticipant")}</option>
                 {info.participants.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -111,15 +115,15 @@ export function SetupPage({
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Your name"
-                aria-label="Your name"
+                placeholder={t("setup.yourName")}
+                aria-label={t("setup.yourName")}
                 className={inputClass}
               />
             )}
           </>
         ) : (
           <h2 className="text-center text-stone-600">
-            {info.participant.name}, choose a new password
+            {t("setup.newPasswordFor", { name: info.participant.name })}
           </h2>
         )}
         <input
@@ -127,8 +131,8 @@ export function SetupPage({
           autoComplete="new-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password (at least 8 characters)"
-          aria-label="Password"
+          placeholder={t("setup.passwordHint")}
+          aria-label={t("setup.password")}
           className={inputClass}
         />
         <button
@@ -142,7 +146,7 @@ export function SetupPage({
           }
           className="w-full rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
         >
-          Continue
+          {t("setup.continue")}
         </button>
         {error && (
           <p role="alert" className="text-center text-sm text-red-600">

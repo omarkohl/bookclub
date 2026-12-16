@@ -11,6 +11,7 @@ import (
 	"net/http"
 	netmail "net/mail"
 
+	"github.com/omar/bookclub/internal/i18n"
 	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/model"
 	"github.com/omar/bookclub/internal/store"
@@ -51,6 +52,7 @@ func (a *auth) publicList(list []model.Participant) []model.Participant {
 	for i := range list {
 		a.withCanEmail(&list[i])
 		list[i].Email = ""
+		list[i].Language = ""
 	}
 	return list
 }
@@ -73,8 +75,11 @@ func parseEmail(s string) string {
 	return addr
 }
 
-// sendLink sends an email with one link. It writes 502 and returns false on failure.
-func (a *auth) sendLink(w http.ResponseWriter, r *http.Request, to, subject, intro, link, outro string) bool {
+// sendLink sends an email with one link in lang; kind is "confirm" or
+// "login". It writes 502 and returns false on failure.
+func (a *auth) sendLink(w http.ResponseWriter, r *http.Request, to, lang, kind, link string) bool {
+	subject := i18n.T(lang, kind+"_subject")
+	intro, outro := i18n.T(lang, kind+"_intro"), i18n.T(lang, kind+"_outro")
 	err := a.mailer.Send(r.Context(), mail.Message{
 		To:      to,
 		Subject: subject,
@@ -145,10 +150,11 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusInternalServerError, "failed to create confirmation")
 			return
 		}
-		if !a.sendLink(w, r, addr, "Confirm your email address",
-			"Open this link to use this address for the Book Club:",
-			a.baseURL+"/"+a.club+"/confirm-email/"+token,
-			"The link is valid for 24 hours. If you did not ask for this, ignore this email.") {
+		lang := "en"
+		if p, err := a.ps.GetByID(pid); err == nil {
+			lang = p.Language
+		}
+		if !a.sendLink(w, r, addr, lang, "confirm", a.baseURL+"/"+a.club+"/confirm-email/"+token) {
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -290,10 +296,7 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusInternalServerError, "failed to create login request")
 			return
 		}
-		if !a.sendLink(w, r, p.Email, "Your Book Club login link",
-			"Open this link to log in to the Book Club:",
-			a.baseURL+"/"+a.club+"/login/"+token,
-			"The link is valid for 15 minutes and works once. If you did not ask for this, ignore this email.") {
+		if !a.sendLink(w, r, p.Email, p.Language, "login", a.baseURL+"/"+a.club+"/login/"+token) {
 			return
 		}
 		setBindingCookie(w, r, binding, int(store.LoginRequestTTL.Seconds()))

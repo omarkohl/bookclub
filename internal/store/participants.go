@@ -15,12 +15,12 @@ func NewParticipantStore(db *sql.DB) *ParticipantStore {
 	return &ParticipantStore{db: db}
 }
 
-const participantCols = "id, name, password_hash IS NOT NULL, is_admin, email, created_at"
+const participantCols = "id, name, password_hash IS NOT NULL, is_admin, email, language, created_at"
 
 func scanParticipant(row interface{ Scan(...any) error }) (*model.Participant, error) {
 	p := &model.Participant{}
 	var email sql.NullString
-	if err := row.Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &email, &p.CreatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.HasPassword, &p.IsAdmin, &email, &p.Language, &p.CreatedAt); err != nil {
 		return nil, err
 	}
 	p.Email = email.String
@@ -145,4 +145,12 @@ func (s *ParticipantStore) CountAdmins() (int, error) {
 	var n int
 	err := s.db.QueryRow("SELECT COUNT(*) FROM participants WHERE is_admin").Scan(&n)
 	return n, err
+}
+
+// SetLanguage sets the language of a participant's emails.
+func (s *ParticipantStore) SetLanguage(id int, lang string) error {
+	if _, err := s.db.Exec("UPDATE participants SET language = ? WHERE id = ?", lang, id); err != nil {
+		return fmt.Errorf("set language of participant %d: %w", id, err)
+	}
+	return nil
 }

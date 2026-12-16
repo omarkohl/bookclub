@@ -1,4 +1,5 @@
 import { type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import type { Book } from "../types";
 
 const PREVIEW_LENGTH = 200;
@@ -16,6 +17,7 @@ export function BookCard({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useTranslation();
   const linkOnly = !book.description && !!book.link;
   const previewText = book.description || book.link || "";
   const hasMore =
@@ -72,7 +74,7 @@ export function BookCard({
                         onToggle();
                       }}
                     >
-                      less
+                      {t("book.less")}
                     </button>
                   )}
                 </>
@@ -90,7 +92,7 @@ export function BookCard({
                         onToggle();
                       }}
                     >
-                      more
+                      {t("book.more")}
                     </button>
                   )}
                 </>

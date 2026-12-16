@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Participant } from "../types";
 
 const POLL_MS = 3000;
@@ -24,6 +25,7 @@ export function EmailLogin({
   participant: Participant;
   onLoggedIn: (p: Participant) => void;
 }) {
+  const { t } = useTranslation();
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -57,7 +59,7 @@ export function EmailLogin({
     setBusy(false);
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      setError(body.error || "The email could not be sent");
+      setError(body.error || t("login.sendFailed"));
       return;
     }
     setSent(true);
@@ -74,7 +76,7 @@ export function EmailLogin({
     });
     setBusy(false);
     if (!res.ok) {
-      setError("Wrong or expired code.");
+      setError(t("login.wrongCode"));
       return;
     }
     onLoggedIn(await res.json());
@@ -89,13 +91,12 @@ export function EmailLogin({
           disabled={busy}
           className={buttonClass}
         >
-          Email me a link
+          {t("login.emailMeLink")}
         </button>
       ) : (
         <form onSubmit={submitCode} className="space-y-2">
           <p role="status" className="text-sm text-stone-600">
-            Check your email. Open the link on this device, or enter the code
-            that the link shows on your other device.
+            {t("login.checkEmail")}
           </p>
           <input
             inputMode="numeric"
@@ -103,8 +104,8 @@ export function EmailLogin({
             maxLength={6}
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            aria-label="Code"
-            placeholder="6-digit code"
+            aria-label={t("login.code")}
+            placeholder={t("login.codePlaceholder")}
             className={inputClass}
           />
           <button
@@ -112,7 +113,7 @@ export function EmailLogin({
             disabled={busy || code.trim().length !== 6}
             className={buttonClass}
           >
-            Log in with code
+            {t("login.logInWithCode")}
           </button>
         </form>
       )}

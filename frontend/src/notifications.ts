@@ -1,10 +1,15 @@
-/** What each kind of reminder email is about. */
-export const NOTIFICATION_LABELS: Record<string, string> = {
-  nominating_started: "Nominations open (a new round starts)",
-  nominating_reminder:
-    "Reminder 24 hours before nominations close, if you have not nominated",
-  voting_started: "Voting starts",
-  voting_reminder:
-    "Reminder 24 hours before voting ends, if you have credits left",
-  revealed: "Results are revealed",
-};
+import type { TFunction } from "i18next";
+
+const KINDS = [
+  "nominating_started",
+  "nominating_reminder",
+  "voting_started",
+  "voting_reminder",
+  "revealed",
+] as const;
+
+/** What a kind of reminder email is about, for people. */
+export function notificationLabel(t: TFunction, kind: string): string {
+  const known = KINDS.find((k) => k === kind);
+  return known ? t(`notifications.${known}`) : kind;
+}

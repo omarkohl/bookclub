@@ -43,6 +43,7 @@ type Recipient struct {
 	ID            int
 	Name          string
 	Email         string
+	Language      string
 	CreditsUsed   int
 	HasNomination bool
 }
@@ -58,7 +59,7 @@ func (s *NotificationStore) Recipients(kind string, phaseChangeID int) ([]Recipi
 		return nil, fmt.Errorf("unknown notification kind %q", kind)
 	}
 	rows, err := s.db.Query(`
-		SELECT p.id, p.name, p.email,
+		SELECT p.id, p.name, p.email, p.language,
 			COALESCE((SELECT SUM(credits) FROM votes v WHERE v.participant_id = p.id), 0),
 			EXISTS (SELECT 1 FROM books b WHERE b.nominated_by = p.id AND b.status = 'nominated')
 		FROM participants p
@@ -75,7 +76,7 @@ func (s *NotificationStore) Recipients(kind string, phaseChangeID int) ([]Recipi
 	var out []Recipient
 	for rows.Next() {
 		var r Recipient
-		if err := rows.Scan(&r.ID, &r.Name, &r.Email, &r.CreditsUsed, &r.HasNomination); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Email, &r.Language, &r.CreditsUsed, &r.HasNomination); err != nil {
 			return nil, fmt.Errorf("scan recipient: %w", err)
 		}
 		out = append(out, r)
