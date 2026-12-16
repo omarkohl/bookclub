@@ -22,6 +22,7 @@ import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
 import { AccountPanel } from "../components/AccountPanel";
 import { EmailLogin } from "../components/EmailLogin";
 import { PHASES, formatDeadline } from "../phases";
+import { BACKLOG_PAGE_SIZE, orderBacklog } from "../backlog";
 import type { Phase } from "../types";
 
 /** What members can do in each phase, shown above the lists. */
@@ -655,6 +656,8 @@ function BacklogSection({
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
   const [search, setSearch] = useState("");
+  const [shown, setShown] = useState(BACKLOG_PAGE_SIZE);
+  const [addedIds, setAddedIds] = useState<number[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState("");
   const [authors, setAuthors] = useState("");
@@ -688,9 +691,10 @@ function BacklogSection({
         const body = await res.json();
         throw new Error(body.error || "Failed to add to backlog");
       }
-      return res.json();
+      return res.json() as Promise<Book>;
     },
-    onSuccess: () => {
+    onSuccess: (book) => {
+      setAddedIds((ids) => [book.id, ...ids]);
       queryClient.invalidateQueries({ queryKey: ["backlog"] });
       setTitle("");
       setAuthors("");
@@ -764,16 +768,12 @@ function BacklogSection({
     },
   });
 
-  const filtered = useMemo(() => {
-    if (!search.trim()) return backlog;
-    const q = search.toLowerCase();
-    return backlog.filter(
-      (b) =>
-        b.title.toLowerCase().includes(q) ||
-        b.authors.toLowerCase().includes(q) ||
-        (b.description?.toLowerCase().includes(q) ?? false),
-    );
-  }, [backlog, search]);
+  const filtered = useMemo(
+    () => orderBacklog(backlog, search, addedIds),
+    [backlog, search, addedIds],
+  );
+  const searching = search.trim() !== "";
+  const visible = searching ? filtered : filtered.slice(0, shown);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -878,9 +878,13 @@ function BacklogSection({
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
-          {filtered.map((book) =>
+          {visible.map((book) =>
             editingId === book.id ? (
-              <li key={book.id} className="px-4 py-3">
+              <li
+                key={book.id}
+                data-testid="backlog-item"
+                className="px-4 py-3"
+              >
                 <BookEditForm
                   book={book}
                   onSave={(data) =>
@@ -891,7 +895,11 @@ function BacklogSection({
                 />
               </li>
             ) : (
-              <li key={book.id} className="px-4 py-3">
+              <li
+                key={book.id}
+                data-testid="backlog-item"
+                className="px-4 py-3"
+              >
                 <BookCard
                   book={book}
                   expanded={expandedId === book.id}
@@ -932,6 +940,14 @@ function BacklogSection({
             ),
           )}
         </ul>
+      )}
+      {!searching && filtered.length > shown && (
+        <button
+          onClick={() => setShown(shown + BACKLOG_PAGE_SIZE)}
+          className="mt-3 w-full rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+        >
+          Show more
+        </button>
       )}
     </section>
   );

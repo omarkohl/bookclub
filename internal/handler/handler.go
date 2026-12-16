@@ -553,9 +553,15 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusInternalServerError, "failed to list backlog")
 				return
 			}
+			settings, err := ss.Get()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to get settings")
+				return
+			}
 			if books == nil {
 				books = []model.Book{}
 			}
+			shuffle(books, pid, settings.PhaseChangeID)
 			writeJSON(w, http.StatusOK, books)
 		case http.MethodPost:
 			addToBacklog(w, r, bs)
