@@ -85,6 +85,7 @@ All configuration is via environment variables (see `.env.example`):
 | `BOOKCLUB_CLUB_SECRET` | `club` | URL segment for member access |
 | `BOOKCLUB_BASE_URL` | `http://localhost:{PORT}` | Public URL, used in printed links |
 | `BOOKCLUB_DB_PATH` | `bookclub.db` | SQLite database path |
+| `TZ` | `UTC` | Default club time zone for deadlines (admins can change it), e.g. `Europe/Berlin` |
 
 ### Email (optional)
 

@@ -8,6 +8,7 @@ import type {
   Phase,
 } from "../types";
 import { PHASES } from "../phases";
+import { ScheduleForm } from "../components/ScheduleForm";
 import { BookCard } from "../components/BookCard";
 import { BookEditForm } from "../components/BookEditForm";
 import {
@@ -57,7 +58,10 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phase }),
       });
-      if (!res.ok) throw new Error("Failed to change the phase");
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to change the phase");
+      }
       return res.json();
     },
     onSuccess: () => {
@@ -465,6 +469,17 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
           <p className="mt-2 text-xs text-stone-500">
             {PHASES.find((p) => p.value === settings.phase)?.help}
           </p>
+          {setPhaseMutation.isError && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {setPhaseMutation.error.message}
+            </p>
+          )}
+
+          <ScheduleForm
+            key={settings.phase_change_id}
+            apiBase={apiBase}
+            settings={settings}
+          />
 
           <div className="mt-4">
             <label className="text-sm text-stone-500">

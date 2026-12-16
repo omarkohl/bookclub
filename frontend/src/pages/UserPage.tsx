@@ -21,7 +21,7 @@ import {
 import { apiFetch, UNAUTHORIZED_EVENT } from "../api";
 import { AccountPanel } from "../components/AccountPanel";
 import { EmailLogin } from "../components/EmailLogin";
-import { PHASES } from "../phases";
+import { PHASES, formatDeadline } from "../phases";
 import type { Phase } from "../types";
 
 /** What members can do in each phase, shown above the lists. */
@@ -321,7 +321,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
         />
       )}
 
-      {phase && (
+      {settings && phase && (
         <p
           data-testid="phase-banner"
           className="mt-6 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-600"
@@ -330,6 +330,18 @@ export function UserPage({ apiBase }: { apiBase: string }) {
             {PHASES.find((p) => p.value === phase)?.label} phase.
           </span>{" "}
           {PHASE_HINTS[phase]}
+          {settings.nominating_deadline && phase === "nominating" && (
+            <span className="mt-1 block">
+              Nominating ends{" "}
+              {formatDeadline(settings.nominating_deadline, settings.timezone)}.
+            </span>
+          )}
+          {settings.voting_deadline && phase !== "revealed" && (
+            <span className="mt-1 block">
+              Voting ends{" "}
+              {formatDeadline(settings.voting_deadline, settings.timezone)}.
+            </span>
+          )}
         </p>
       )}
 

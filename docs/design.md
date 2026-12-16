@@ -111,6 +111,8 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 **settings** — single row enforced by `id INTEGER PRIMARY KEY CHECK(id = 1)`
 - `credit_budget` (integer, default: 100)
 - `phase` (text, CHECK: `nominating` | `voting` | `revealed`, default: `nominating`)
+- `timezone` (text, nullable) — IANA name; NULL = server default (`TZ`, else UTC)
+- `nominating_deadline`, `voting_deadline` (integer, nullable, Unix seconds UTC)
 - `require_login_method` (boolean, default: false)
 
 **participants**
@@ -167,6 +169,10 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 | **Revealed**   | No       | No   | Yes             |
 
 The admin changes the phase in any direction (`PUT /admin/phase`). Each change is recorded in `phase_changes`. Setting the current phase again is not a change. `PUT /admin/settings` does not change the phase.
+
+#### Deadlines
+
+Optional, one for Nominating and one for Voting (`PUT /admin/schedule` with the club `timezone` and wall times like `2030-01-31T18:00`; `""` clears). They must be in the future, and the voting deadline after the nominating one. Responses give deadlines in club time with offset. A background job (every minute) ends a phase at its deadline: Nominating → Voting → Revealed. The deadline of a phase is cleared when the phase ends (by deadline or by hand). Entering a phase whose deadline has passed is refused until the admin moves or clears it. The wall times always belong to the time zone sent with them, so a new time zone moves the instants.
 
 There is no formal "round" concept. After the group picks a book, the admin typically deletes the winning book and switches back to Nominating. Existing nominations and votes carry over — users likely haven't changed their minds about what they want to read next.
 
