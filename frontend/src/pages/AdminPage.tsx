@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { Participant, Book, Settings, ParticipantStat } from "../types";
+import { Trans, useTranslation } from "react-i18next";
+import type {
+  Participant,
+  Book,
+  Settings,
+  ParticipantStat,
+  Phase,
+} from "../types";
+import { PHASES } from "../phases";
+import { ScheduleForm } from "../components/ScheduleForm";
 import { BookCard } from "../components/BookCard";
 import { BookEditForm } from "../components/BookEditForm";
 import {
@@ -12,11 +21,12 @@ import {
   XIcon,
   PlusIcon,
 } from "../components/Icons";
-import { getApiBase } from "../api";
 
 export function AdminPage({ apiBase }: { apiBase: string }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [newName, setNewName] = useState("");
+  const [testEmailTo, setTestEmailTo] = useState("");
   const [error, setError] = useState("");
   const [budgetInput, setBudgetInput] = useState("");
   const [backlogSearch, setBacklogSearch] = useState("");
@@ -43,15 +53,27 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
-  const toggleVotingMutation = useMutation({
-    mutationFn: async (newState: string) => {
+  const setPhaseMutation = useMutation({
+    mutationFn: async (phase: Phase) => {
+      const res = await fetch(`${apiBase}/phase`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phase }),
+      });
+      if (!res.ok) throw new Error("Failed to change the phase");
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+    },
+  });
+
+  const requireLoginMethodMutation = useMutation({
+    mutationFn: async (required: boolean) => {
       const res = await fetch(`${apiBase}/settings`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...settings,
-          voting_state: newState,
-        }),
+        body: JSON.stringify({ ...settings, require_login_method: required }),
       });
       if (!res.ok) throw new Error("Failed to update settings");
       return res.json();
@@ -59,6 +81,71 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
     },
+  });
+
+  const testEmailMutation = useMutation({
+    mutationFn: async (to: string) => {
+      const res = await fetch(`${apiBase}/test-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || t("admin.failed"));
+      }
+    },
+  });
+
+  const setAdminMutation = useMutation({
+    mutationFn: async ({ id, isAdmin }: { id: number; isAdmin: boolean }) => {
+      const res = await fetch(`${apiBase}/participants/${id}/admin`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_admin: isAdmin }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || t("admin.failed"));
+      }
+    },
+    onSuccess: () => {
+      setError("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  const clearPasswordMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`${apiBase}/participants/${id}/clear-password`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to clear password");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+    },
+  });
+
+  const setEmailMutation = useMutation({
+    mutationFn: async ({ id, email }: { id: number; email: string }) => {
+      const res = await fetch(`${apiBase}/participants/${id}/email`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || t("admin.failed"));
+      }
+    },
+    onSuccess: () => {
+      setError("");
+      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+    },
+    onError: (err: Error) => setError(err.message),
   });
 
   const previewBudgetMutation = useMutation({
@@ -137,7 +224,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error || "Failed to create participant");
+        throw new Error(data.error || t("admin.failed"));
       }
       return res.json();
     },
@@ -256,8 +343,6 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
-  const clubApiBase = getApiBase();
-
   const addBacklogMutation = useMutation({
     mutationFn: async (data: {
       title: string;
@@ -265,7 +350,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       description: string;
       link: string;
     }) => {
-      const res = await fetch(`${clubApiBase}/backlog`, {
+      const res = await fetch(`${apiBase}/backlog`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -307,7 +392,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
   };
 
   const handleDeleteBook = (id: number) => {
-    if (!window.confirm("Are you sure you want to delete this book?")) return;
+    if (!window.confirm(t("common.confirmDeleteBook"))) return;
     deleteBookMutation.mutate(id);
   };
 
@@ -330,38 +415,55 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-bold tracking-tight">Book Club Admin</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight">
+          {t("app.adminTitle")}
+        </h1>
+        <a
+          href="../"
+          className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200"
+        >
+          {t("admin.backToClub")}
+        </a>
+      </div>
 
       {settings && (
         <section className="mt-8">
-          <h2 className="text-lg font-semibold">Voting</h2>
-          <div className="mt-3 flex items-center gap-3">
-            <span className="text-sm text-stone-500">
-              Status:{" "}
-              <span className="font-medium text-stone-900">
-                {settings.voting_state === "open"
-                  ? "Voting Open"
-                  : "Results Revealed"}
-              </span>
-            </span>
-            <button
-              onClick={() =>
-                toggleVotingMutation.mutate(
-                  settings.voting_state === "open" ? "revealed" : "open",
-                )
-              }
-              disabled={toggleVotingMutation.isPending}
-              className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
-            >
-              {settings.voting_state === "open"
-                ? "Reveal Results"
-                : "Reopen Voting"}
-            </button>
+          <h2 className="text-lg font-semibold">{t("admin.phase")}</h2>
+          <div
+            role="group"
+            aria-label={t("admin.phase")}
+            className="mt-3 inline-flex rounded-lg border border-stone-300 bg-white p-0.5"
+          >
+            {PHASES.map((p) => (
+              <button
+                key={p}
+                onClick={() => setPhaseMutation.mutate(p)}
+                disabled={setPhaseMutation.isPending}
+                aria-pressed={settings.phase === p}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-stone-400 disabled:opacity-50 ${
+                  settings.phase === p
+                    ? "bg-stone-900 text-white"
+                    : "text-stone-600 hover:bg-stone-100"
+                }`}
+              >
+                {t(`phase.${p}`)}
+              </button>
+            ))}
           </div>
+          <p className="mt-2 text-xs text-stone-500">
+            {t(`phase.adminHelp.${settings.phase}`)}
+          </p>
+
+          <ScheduleForm
+            key={settings.phase_change_id}
+            apiBase={apiBase}
+            settings={settings}
+          />
 
           <div className="mt-4">
             <label className="text-sm text-stone-500">
-              Credit Budget:{" "}
+              {t("admin.creditBudget")}{" "}
               <span className="font-medium text-stone-900">
                 {settings.credit_budget}
               </span>
@@ -372,8 +474,8 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 min={1}
                 value={budgetInput}
                 onChange={(e) => setBudgetInput(e.target.value)}
-                placeholder="New budget"
-                aria-label="New credit budget"
+                placeholder={t("admin.newBudget")}
+                aria-label={t("admin.newBudgetLabel")}
                 className="w-32 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               />
               <button
@@ -389,18 +491,18 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 }
                 className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
               >
-                Update
+                {t("admin.update")}
               </button>
             </div>
             {budgetConfirm && (
               <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
                 <p className="text-sm text-amber-800">
-                  Changing budget to {budgetConfirm.budget} will clear votes for{" "}
-                  <strong>
-                    {budgetConfirm.affectedUsers}{" "}
-                    {budgetConfirm.affectedUsers === 1 ? "user" : "users"}
-                  </strong>{" "}
-                  who exceed the new limit.
+                  <Trans
+                    i18nKey="admin.budgetWarning"
+                    count={budgetConfirm.affectedUsers}
+                    values={{ budget: budgetConfirm.budget }}
+                    components={{ strong: <strong /> }}
+                  />
                 </p>
                 <div className="mt-2 flex gap-2">
                   <button
@@ -410,13 +512,13 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                     disabled={applyBudgetMutation.isPending}
                     className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
                   >
-                    Confirm
+                    {t("common.confirm")}
                   </button>
                   <button
                     onClick={() => setBudgetConfirm(null)}
                     className="rounded-md px-3 py-1.5 text-sm text-stone-600 transition-colors hover:bg-stone-100"
                   >
-                    Cancel
+                    {t("common.cancel")}
                   </button>
                 </div>
               </div>
@@ -427,7 +529,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
       {participantStats.length > 0 && settings && (
         <section className="mt-8">
-          <h2 className="text-lg font-semibold">Status</h2>
+          <h2 className="text-lg font-semibold">{t("admin.status")}</h2>
           <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
             {participantStats.map((s) => {
               const missingNomination = !s.has_nomination;
@@ -446,8 +548,10 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           : "text-stone-500"
                       }
                     >
-                      {s.credits_used}&nbsp;/&nbsp;{settings.credit_budget}{" "}
-                      credits
+                      {t("admin.creditsOf", {
+                        used: s.credits_used,
+                        budget: settings.credit_budget,
+                      })}
                     </span>
                     <span
                       className={
@@ -456,7 +560,9 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           : "w-24 text-right text-stone-500"
                       }
                     >
-                      {missingNomination ? "no nomination" : "nominated"}
+                      {missingNomination
+                        ? t("admin.noNomination")
+                        : t("admin.nominated")}
                     </span>
                   </div>
                 </li>
@@ -466,17 +572,82 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
         </section>
       )}
 
+      {settings && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("admin.login")}</h2>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={settings.require_login_method}
+              onChange={(e) =>
+                requireLoginMethodMutation.mutate(e.target.checked)
+              }
+              disabled={requireLoginMethodMutation.isPending}
+            />
+            {t("admin.requirePassword")}
+          </label>
+          <p className="mt-1 text-xs text-stone-500">
+            {t("admin.requirePasswordHint")}
+          </p>
+        </section>
+      )}
+
+      {settings && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("admin.email")}</h2>
+          {settings.email_enabled ? (
+            <form
+              className="mt-3 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                testEmailMutation.mutate(testEmailTo.trim());
+              }}
+            >
+              <input
+                type="email"
+                value={testEmailTo}
+                onChange={(e) => setTestEmailTo(e.target.value)}
+                placeholder="you@example.com"
+                aria-label={t("admin.testAddress")}
+                className="flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+              />
+              <button
+                type="submit"
+                disabled={!testEmailTo.trim() || testEmailMutation.isPending}
+                className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+              >
+                {t("admin.sendTest")}
+              </button>
+            </form>
+          ) : (
+            <p className="mt-3 text-sm text-stone-500">
+              <Trans i18nKey="admin.emailOff" components={{ code: <code /> }} />
+            </p>
+          )}
+          {testEmailMutation.isSuccess && (
+            <p role="status" className="mt-2 text-sm text-green-700">
+              {t("admin.testSent")}
+            </p>
+          )}
+          {testEmailMutation.isError && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {testEmailMutation.error.message}
+            </p>
+          )}
+        </section>
+      )}
+
       <section className="mt-8">
-        <h2 className="text-lg font-semibold">Participants</h2>
+        <h2 className="text-lg font-semibold">{t("admin.participants")}</h2>
 
         <form onSubmit={handleSubmit} className="mt-4 flex gap-2">
           <input
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="Participant name"
+            placeholder={t("admin.participantName")}
             maxLength={100}
-            aria-label="Participant name"
+            aria-label={t("admin.participantName")}
             className="flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
           <button
@@ -484,7 +655,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
             disabled={createMutation.isPending}
             className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
           >
-            Add
+            {t("admin.add")}
           </button>
         </form>
         {error && (
@@ -493,11 +664,13 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
           </p>
         )}
 
-        {isLoading && <p className="mt-4 text-sm text-stone-500">Loading...</p>}
+        {isLoading && (
+          <p className="mt-4 text-sm text-stone-500">{t("common.loading")}</p>
+        )}
 
         {participants.length === 0 && !isLoading ? (
           <p className="mt-4 text-sm text-stone-500">
-            No participants yet. Add some above.
+            {t("admin.noParticipants")}
           </p>
         ) : (
           <ul className="mt-4 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
@@ -506,15 +679,81 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 key={p.id}
                 className="flex items-center justify-between px-4 py-3"
               >
-                <span className="text-sm font-medium">{p.name}</span>
-                <button
-                  onClick={() => deleteMutation.mutate(p.id)}
-                  disabled={deleteMutation.isPending}
-                  aria-label={`Delete ${p.name}`}
-                  className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
-                >
-                  <TrashIcon /> Delete
-                </button>
+                <span className="text-sm font-medium">
+                  {p.name}
+                  {p.is_admin && (
+                    <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">
+                      {t("admin.adminBadge")}
+                    </span>
+                  )}
+                  {p.email && (
+                    <span className="block text-xs font-normal text-stone-500">
+                      {p.email}
+                    </span>
+                  )}
+                </span>
+                <span className="flex items-center gap-1">
+                  <button
+                    onClick={() =>
+                      setAdminMutation.mutate({
+                        id: p.id,
+                        isAdmin: !p.is_admin,
+                      })
+                    }
+                    disabled={setAdminMutation.isPending}
+                    aria-label={t(
+                      p.is_admin
+                        ? "admin.removeAdminOf"
+                        : "admin.makeAdminNamed",
+                      { name: p.name },
+                    )}
+                    className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    {p.is_admin ? t("admin.removeAdmin") : t("admin.makeAdmin")}
+                  </button>
+                  {(settings?.email_enabled || p.email) && (
+                    <button
+                      onClick={() => {
+                        const email = window.prompt(
+                          t("admin.emailPrompt", { name: p.name }),
+                          p.email ?? "",
+                        );
+                        if (email !== null)
+                          setEmailMutation.mutate({ id: p.id, email });
+                      }}
+                      disabled={setEmailMutation.isPending}
+                      aria-label={t("admin.setEmailOf", { name: p.name })}
+                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                    >
+                      {t("admin.emailButton")}
+                    </button>
+                  )}
+                  {p.has_password && (
+                    <button
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            t("admin.clearPasswordConfirm", { name: p.name }),
+                          )
+                        )
+                          clearPasswordMutation.mutate(p.id);
+                      }}
+                      disabled={clearPasswordMutation.isPending}
+                      aria-label={t("admin.clearPasswordOf", { name: p.name })}
+                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                    >
+                      {t("admin.clearPassword")}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => deleteMutation.mutate(p.id)}
+                    disabled={deleteMutation.isPending}
+                    aria-label={t("admin.deleteNamed", { name: p.name })}
+                    className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    <TrashIcon /> {t("common.delete")}
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -522,9 +761,11 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       </section>
 
       <section className="mt-8">
-        <h2 className="text-lg font-semibold">Nominated Books</h2>
+        <h2 className="text-lg font-semibold">{t("admin.nominatedBooks")}</h2>
         {nominatedBooks.length === 0 ? (
-          <p className="mt-4 text-sm text-stone-500">No nominations yet.</p>
+          <p className="mt-4 text-sm text-stone-500">
+            {t("admin.noNominations")}
+          </p>
         ) : (
           <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
             {nominatedBooks.map((book) =>
@@ -548,8 +789,11 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                     meta={
                       book.nominated_by ? (
                         <p className="text-xs text-stone-500">
-                          Nominated by{" "}
-                          {participantMap.get(book.nominated_by) ?? "Unknown"}
+                          {t("common.nominatedBy", {
+                            name:
+                              participantMap.get(book.nominated_by) ??
+                              t("common.unknown"),
+                          })}
                         </p>
                       ) : undefined
                     }
@@ -557,26 +801,32 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       <>
                         <button
                           onClick={() => setEditingBookId(book.id)}
-                          aria-label={`Edit ${book.title}`}
+                          aria-label={t("book.editNamed", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                         >
-                          <PencilIcon /> Edit
+                          <PencilIcon /> {t("common.edit")}
                         </button>
                         <button
                           onClick={() => moveToBacklogMutation.mutate(book.id)}
                           disabled={moveToBacklogMutation.isPending}
-                          aria-label={`Move ${book.title} to backlog`}
+                          aria-label={t("book.moveNamedToBacklog", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                         >
-                          <ArchiveIcon /> Move to Backlog
+                          <ArchiveIcon /> {t("common.moveToBacklog")}
                         </button>
                         <button
                           onClick={() => handleDeleteBook(book.id)}
                           disabled={deleteBookMutation.isPending}
-                          aria-label={`Delete ${book.title}`}
+                          aria-label={t("book.deleteNamed", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                         >
-                          <TrashIcon /> Delete
+                          <TrashIcon /> {t("common.delete")}
                         </button>
                       </>
                     }
@@ -590,18 +840,18 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
       <section className="mt-8">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Backlog</h2>
+          <h2 className="text-lg font-semibold">{t("admin.backlog")}</h2>
           <button
             onClick={() => setShowAddBacklog(!showAddBacklog)}
             className="inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
             {showAddBacklog ? (
               <>
-                <XIcon /> Cancel
+                <XIcon /> {t("common.cancel")}
               </>
             ) : (
               <>
-                <PlusIcon /> Add Book
+                <PlusIcon /> {t("common.addBook")}
               </>
             )}
           </button>
@@ -613,26 +863,26 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
               type="text"
               value={addTitle}
               onChange={(e) => setAddTitle(e.target.value)}
-              placeholder="Book title"
+              placeholder={t("book.title")}
               maxLength={500}
-              aria-label="Backlog book title"
+              aria-label={t("book.backlogTitle")}
               className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             />
             <input
               type="text"
               value={addAuthors}
               onChange={(e) => setAddAuthors(e.target.value)}
-              placeholder="Author(s)"
+              placeholder={t("book.authors")}
               maxLength={500}
-              aria-label="Backlog author(s)"
+              aria-label={t("book.backlogAuthors")}
               className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             />
             <textarea
               value={addDescription}
               onChange={(e) => setAddDescription(e.target.value)}
-              placeholder="Description (optional)"
+              placeholder={t("book.descriptionOptional")}
               maxLength={5000}
-              aria-label="Backlog description"
+              aria-label={t("book.backlogDescription")}
               rows={2}
               className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             />
@@ -640,9 +890,9 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
               type="url"
               value={addLink}
               onChange={(e) => setAddLink(e.target.value)}
-              placeholder="Link (optional)"
+              placeholder={t("book.linkOptional")}
               maxLength={2000}
-              aria-label="Backlog link"
+              aria-label={t("book.backlogLink")}
               className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             />
             <button
@@ -650,7 +900,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
               disabled={addBacklogMutation.isPending}
               className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
             >
-              <PlusIcon /> Add to Backlog
+              <PlusIcon /> {t("common.addToBacklog")}
             </button>
           </form>
         )}
@@ -660,16 +910,16 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
             type="text"
             value={backlogSearch}
             onChange={(e) => setBacklogSearch(e.target.value)}
-            placeholder="Search backlog..."
-            aria-label="Search backlog"
+            placeholder={t("backlog.search")}
+            aria-label={t("backlog.searchLabel")}
             className="mt-3 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
         )}
         {filteredBacklog.length === 0 ? (
           <p className="mt-4 text-sm text-stone-500">
             {backlogBooks.length === 0
-              ? "No books in backlog."
-              : "No matching books."}
+              ? t("backlog.empty")
+              : t("backlog.noMatches")}
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
@@ -699,10 +949,12 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           e.target.value ? Number(e.target.value) : null,
                         )
                       }
-                      aria-label="Select participant"
+                      aria-label={t("admin.selectParticipant")}
                       className="rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                     >
-                      <option value="">Select participant...</option>
+                      <option value="">
+                        {t("admin.selectParticipantOption")}
+                      </option>
                       {participants.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}
@@ -723,7 +975,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       }
                       className="inline-flex items-center gap-1 rounded-lg bg-stone-900 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                     >
-                      <CheckIcon /> Confirm
+                      <CheckIcon /> {t("common.confirm")}
                     </button>
                     <button
                       onClick={() => {
@@ -732,7 +984,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       }}
                       className="inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                     >
-                      <XIcon /> Cancel
+                      <XIcon /> {t("common.cancel")}
                     </button>
                   </div>
                 </li>
@@ -746,25 +998,31 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       <>
                         <button
                           onClick={() => setEditingBookId(book.id)}
-                          aria-label={`Edit ${book.title}`}
+                          aria-label={t("book.editNamed", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                         >
-                          <PencilIcon /> Edit
+                          <PencilIcon /> {t("common.edit")}
                         </button>
                         <button
                           onClick={() => setNominatingBookId(book.id)}
-                          aria-label={`Nominate ${book.title}`}
+                          aria-label={t("book.nominateNamed", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                         >
-                          <StarIcon /> Nominate
+                          <StarIcon /> {t("common.nominate")}
                         </button>
                         <button
                           onClick={() => handleDeleteBook(book.id)}
                           disabled={deleteBookMutation.isPending}
-                          aria-label={`Delete ${book.title}`}
+                          aria-label={t("book.deleteNamed", {
+                            title: book.title,
+                          })}
                           className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                         >
-                          <TrashIcon /> Delete
+                          <TrashIcon /> {t("common.delete")}
                         </button>
                       </>
                     }

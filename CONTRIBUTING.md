@@ -34,28 +34,28 @@ make dev-all
 This starts the Go backend on `:8080` and the Vite dev server on `:5173` with HMR. The Vite dev server proxies `/api/*` requests to the Go backend.
 
 - User UI: `http://localhost:5173/club/`
-- Admin UI: `http://localhost:5173/club/admin/admin/`
+- Admin UI: `http://localhost:5173/club/admin/`
 
-Uses the default secrets (`club`/`admin`). To use custom secrets:
+Uses the default club secret (`club`). On a fresh database the backend logs a setup link to create the first admin (replace `:8080` with `:5173` to open it through Vite). To use a custom secret:
 
 ```sh
-BOOKCLUB_CLUB_SECRET=myclub BOOKCLUB_ADMIN_SECRET=myadmin make dev-backend
+BOOKCLUB_CLUB_SECRET=myclub make dev-backend
 # In another terminal:
 make dev
 ```
 
-Then open `http://localhost:5173/myclub/` and `http://localhost:5173/myclub/admin/myadmin/`.
+Then open `http://localhost:5173/myclub/` and `http://localhost:5173/myclub/admin/`.
 
 ## Running a Production Build Locally
 
 ```sh
 make build
-BOOKCLUB_CLUB_SECRET=myclub BOOKCLUB_ADMIN_SECRET=myadmin ./bin/bookclub
+BOOKCLUB_CLUB_SECRET=myclub ./bin/bookclub
 ```
 
 Then open:
 - User UI: `http://localhost:8080/myclub/`
-- Admin UI: `http://localhost:8080/myclub/admin/myadmin/`
+- Admin UI: `http://localhost:8080/myclub/admin/`
 
 ## Running with Docker
 
@@ -63,7 +63,6 @@ Then open:
 docker build -t bookclub .
 docker run -p 8080:8080 \
   -e BOOKCLUB_CLUB_SECRET=myclub \
-  -e BOOKCLUB_ADMIN_SECRET=myadmin \
   -v bookclub-data:/data \
   -e BOOKCLUB_DB_PATH=/data/bookclub.db \
   bookclub
@@ -75,7 +74,7 @@ docker run -p 8080:8080 \
 |---|---|---|
 | `BOOKCLUB_PORT` | `8080` | Server port |
 | `BOOKCLUB_CLUB_SECRET` | `club` | URL secret for club access |
-| `BOOKCLUB_ADMIN_SECRET` | `admin` | URL secret for admin access |
+| `BOOKCLUB_BASE_URL` | `http://localhost:{PORT}` | Public URL, used in printed links |
 | `BOOKCLUB_DB_PATH` | `bookclub.db` | SQLite database path |
 
 ## Seeding Test Data
@@ -83,13 +82,13 @@ docker run -p 8080:8080 \
 With the server running, generate a realistic dataset (5 participants, 5 nominated books, 3 backlog books, votes):
 
 ```sh
-go run ./cmd/seed
+go run ./cmd/seed -admin-name Olga -admin-password secret123
 ```
 
-Custom server or secrets:
+The admin must exist (create it with the setup link). Custom server or club secret:
 
 ```sh
-go run ./cmd/seed -base-url http://localhost:9090 -club myclub -admin myadmin
+go run ./cmd/seed -base-url http://localhost:9090 -club myclub -admin-name Olga -admin-password secret123
 ```
 
 ## Inspecting the Database
