@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/omar/bookclub/internal/mail"
 	"github.com/omar/bookclub/internal/model"
 	"github.com/omar/bookclub/internal/store"
 )
@@ -47,6 +48,10 @@ type Config struct {
 	BuildDate  string
 	// BcryptCost for password hashes; 0 means DefaultBcryptCost.
 	BcryptCost int
+	// Mailer sends email; nil disables all email features.
+	Mailer mail.Sender
+	// BaseURL is the public URL of the app (no trailing slash), used in email links.
+	BaseURL string
 }
 
 // New creates the root HTTP handler with API routes and SPA serving.
@@ -87,6 +92,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 	mux.Handle(adminPrefix, a.requireAdmin(adminMux))
 
 	a.register(mux, adminMux, apiPrefix, adminPrefix)
+	registerEmailRoutes(adminMux, adminPrefix, cfg.Mailer)
 
 	mux.HandleFunc(apiPrefix+"health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -189,6 +195,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusInternalServerError, "failed to get settings")
 				return
 			}
+			s.EmailEnabled = cfg.Mailer != nil
 			writeJSON(w, http.StatusOK, s)
 		case http.MethodPut:
 			var req model.Settings
@@ -223,6 +230,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				}
 			}
 			s, _ := ss.Get()
+			s.EmailEnabled = cfg.Mailer != nil
 			writeJSON(w, http.StatusOK, struct {
 				model.Settings
 				AffectedUsers int `json:"affected_users"`
@@ -534,6 +542,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			writeError(w, http.StatusInternalServerError, "failed to get settings")
 			return
 		}
+		s.EmailEnabled = cfg.Mailer != nil
 		writeJSON(w, http.StatusOK, s)
 	}))
 

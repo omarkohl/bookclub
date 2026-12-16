@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "child_process";
 import type { Browser, Page } from "@playwright/test";
 import { mkdtempSync, rmSync } from "fs";
+import { createServer, type AddressInfo, type Server } from "net";
 import { tmpdir } from "os";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -20,8 +21,18 @@ export interface TestServer {
   adminCookie: string;
   /** fetch with the admin's session cookie. */
   adminFetch: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Emails received by the fake SMTP server (only with smtp: true). */
+  mails: ReceivedMail[];
   process: ChildProcess;
   cleanup: () => void;
+}
+
+export interface ReceivedMail {
+  to: string;
+  subject: string;
+  /** Decoded text/plain part. */
+  text: string;
+  raw: string;
 }
 
 export const ADMIN_NAME = "Admin";
@@ -33,6 +44,8 @@ export async function startServer(
     port?: number;
     /** Create the admin "Admin" through the setup link (default true). */
     bootstrap?: boolean;
+    /** Start a fake SMTP server and turn email on. */
+    smtp?: boolean;
   } = {},
 ): Promise<TestServer> {
   const clubSecret = opts.clubSecret ?? "testclub";
@@ -41,9 +54,24 @@ export async function startServer(
   const tmpDir = mkdtempSync(join(tmpdir(), "bookclub-e2e-"));
   const dbPath = join(tmpDir, "test.db");
 
+  const mails: ReceivedMail[] = [];
+  let smtpServer: Server | null = null;
+  const smtpEnv: Record<string, string> = {};
+  if (opts.smtp) {
+    smtpServer = await startFakeSMTP(mails);
+    Object.assign(smtpEnv, {
+      BOOKCLUB_SMTP_HOST: "127.0.0.1",
+      BOOKCLUB_SMTP_PORT: String((smtpServer.address() as AddressInfo).port),
+      BOOKCLUB_SMTP_TLS: "none",
+      BOOKCLUB_SMTP_FROM: "Book Club <club@example.com>",
+      BOOKCLUB_BASE_URL: `http://localhost:${port}`,
+    });
+  }
+
   const proc = spawn(join(PROJECT_ROOT, "bin/bookclub"), [], {
     env: {
       ...process.env,
+      ...smtpEnv,
       BOOKCLUB_PORT: String(port),
       BOOKCLUB_CLUB_SECRET: clubSecret,
       BOOKCLUB_DB_PATH: dbPath,
@@ -92,9 +120,11 @@ export async function startServer(
       headers.set("Cookie", adminCookie);
       return fetch(u, { ...init, headers });
     },
+    mails,
     process: proc,
     cleanup: () => {
       proc.kill();
+      smtpServer?.close();
       rmSync(tmpDir, { recursive: true, force: true });
     },
   };
@@ -154,4 +184,84 @@ export async function openAdminPage(
   const page = await context.newPage();
   await page.goto(server.adminUrl);
   return page;
+}
+
+function decodeQuotedPrintable(s: string): string {
+  const bytes = s
+    .replace(/=\r?\n/g, "")
+    .replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  return Buffer.from(bytes, "latin1").toString("utf8");
+}
+
+function parseMail(raw: string): ReceivedMail {
+  const header = (name: string) =>
+    raw.match(new RegExp(`^${name}: (.*)$`, "mi"))?.[1]?.trim() ?? "";
+  const textPart =
+    raw.match(
+      /Content-Type: text\/plain[^\r\n]*\r?\n[^\r\n]*\r?\n\r?\n([\s\S]*?)\r?\n--/,
+    )?.[1] ?? "";
+  return {
+    to: header("To"),
+    subject: header("Subject"),
+    text: decodeQuotedPrintable(textPart),
+    raw,
+  };
+}
+
+/** A minimal SMTP server (no TLS, no auth) that records messages. */
+function startFakeSMTP(mails: ReceivedMail[]): Promise<Server> {
+  const server = createServer((sock) => {
+    let buf = "";
+    let inData = false;
+    let data = "";
+    const reply = (s: string) => sock.write(s + "\r\n");
+    reply("220 fake");
+    sock.on("data", (chunk) => {
+      buf += chunk.toString("latin1");
+      let i: number;
+      while ((i = buf.indexOf("\r\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (inData) {
+          if (line === ".") {
+            inData = false;
+            mails.push(parseMail(data));
+            data = "";
+            reply("250 ok");
+          } else {
+            data += (line.startsWith("..") ? line.slice(1) : line) + "\r\n";
+          }
+          continue;
+        }
+        const cmd = line.toUpperCase();
+        if (cmd.startsWith("EHLO") || cmd.startsWith("HELO")) reply("250 fake");
+        else if (cmd.startsWith("DATA")) {
+          inData = true;
+          reply("354 go");
+        } else if (cmd.startsWith("QUIT")) {
+          reply("221 bye");
+          sock.end();
+        } else reply("250 ok");
+      }
+    });
+  });
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve(server)),
+  );
+}
+
+/** Waits until a mail to `to` arrives and returns the newest one. */
+export async function waitForMail(
+  server: TestServer,
+  to: string,
+  count = 1,
+  timeoutMs = 5000,
+): Promise<ReceivedMail> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const forTo = server.mails.filter((m) => m.to.includes(to));
+    if (forTo.length >= count) return forTo[forTo.length - 1];
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`no mail to ${to} within ${timeoutMs}ms`);
 }

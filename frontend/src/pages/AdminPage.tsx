@@ -16,6 +16,7 @@ import {
 export function AdminPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
   const [newName, setNewName] = useState("");
+  const [testEmailTo, setTestEmailTo] = useState("");
   const [error, setError] = useState("");
   const [budgetInput, setBudgetInput] = useState("");
   const [backlogSearch, setBacklogSearch] = useState("");
@@ -72,6 +73,20 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+    },
+  });
+
+  const testEmailMutation = useMutation({
+    mutationFn: async (to: string) => {
+      const res = await fetch(`${apiBase}/test-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || "Failed to send test email");
+      }
     },
   });
 
@@ -542,6 +557,52 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
             When on, participants without a password must set one before they
             can use the app.
           </p>
+        </section>
+      )}
+
+      {settings && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">Email</h2>
+          {settings.email_enabled ? (
+            <form
+              className="mt-3 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                testEmailMutation.mutate(testEmailTo.trim());
+              }}
+            >
+              <input
+                type="email"
+                value={testEmailTo}
+                onChange={(e) => setTestEmailTo(e.target.value)}
+                placeholder="you@example.com"
+                aria-label="Test email address"
+                className="flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+              />
+              <button
+                type="submit"
+                disabled={!testEmailTo.trim() || testEmailMutation.isPending}
+                className="rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+              >
+                Send test email
+              </button>
+            </form>
+          ) : (
+            <p className="mt-3 text-sm text-stone-500">
+              Email is off. Set <code>BOOKCLUB_SMTP_HOST</code> and the other
+              SMTP variables to turn it on.
+            </p>
+          )}
+          {testEmailMutation.isSuccess && (
+            <p role="status" className="mt-2 text-sm text-green-700">
+              Test email sent.
+            </p>
+          )}
+          {testEmailMutation.isError && (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {testEmailMutation.error.message}
+            </p>
+          )}
         </section>
       )}
 
