@@ -298,12 +298,12 @@ func TestAdminSettings_GetAndUpdate(t *testing.T) {
 	if s.CreditBudget != 100 {
 		t.Errorf("expected 100, got %d", s.CreditBudget)
 	}
-	if s.VotingState != "open" {
-		t.Errorf("expected open, got %q", s.VotingState)
+	if s.Phase != "nominating" {
+		t.Errorf("expected nominating, got %q", s.Phase)
 	}
 
 	// Update
-	body := bytes.NewBufferString(`{"credit_budget":200,"voting_state":"revealed"}`)
+	body := bytes.NewBufferString(`{"credit_budget":200}`)
 	req, _ := http.NewRequest(http.MethodPut, base+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = adminC(t, srv).Do(req)
@@ -314,9 +314,6 @@ func TestAdminSettings_GetAndUpdate(t *testing.T) {
 	}
 	if s.CreditBudget != 200 {
 		t.Errorf("expected 200, got %d", s.CreditBudget)
-	}
-	if s.VotingState != "revealed" {
-		t.Errorf("expected revealed, got %q", s.VotingState)
 	}
 }
 
@@ -359,7 +356,7 @@ func TestAdminSettings_CreditBudgetClearsOverBudgetVotes(t *testing.T) {
 	resp.Body.Close()
 
 	// Admin lowers budget to 50 — Alice (80) is over, Bob (40) is fine
-	body = bytes.NewBufferString(`{"credit_budget":50,"voting_state":"open"}`)
+	body = bytes.NewBufferString(`{"credit_budget":50}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = adminC(t, srv).Do(req)
@@ -443,21 +440,6 @@ func TestAdminSettings_BudgetPreview(t *testing.T) {
 	resp.Body.Close()
 	if preview.AffectedUsers != 0 {
 		t.Errorf("expected 0 affected, got %d", preview.AffectedUsers)
-	}
-}
-
-func TestAdminSettings_InvalidVotingState(t *testing.T) {
-	srv := setupTestServer(t)
-	defer srv.Close()
-	base := srv.URL + "/api/testclub/admin/"
-
-	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"invalid"}`)
-	req, _ := http.NewRequest(http.MethodPut, base+"settings", body)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ := adminC(t, srv).Do(req)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", resp.StatusCode)
 	}
 }
 
@@ -594,22 +576,16 @@ func TestUserBooks_DeleteOwnNomination(t *testing.T) {
 func TestUserBooks_NominationBlockedWhenRevealed(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/"
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, srv, "Alice")
 	alicec := loginAs(t, srv, alice.ID)
 
-	// Set voting to revealed
-	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed"}`)
-	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ := adminC(t, srv).Do(req)
-	resp.Body.Close()
+	setPhase(t, srv, "revealed")
 
 	// Try to nominate
-	body = bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
-	resp, _ = alicec.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	if resp.StatusCode != http.StatusConflict {
 		t.Errorf("expected 409, got %d", resp.StatusCode)
 	}
@@ -1074,7 +1050,6 @@ func TestScores_BlockedWhenNotRevealed(t *testing.T) {
 func TestScores_IncludesVoteDetails(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
-	admin := srv.URL + "/api/testclub/admin/"
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, srv, "Alice")
@@ -1100,12 +1075,7 @@ func TestScores_IncludesVoteDetails(t *testing.T) {
 	resp, _ = bobc.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
-	// Reveal voting
-	body = bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed"}`)
-	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ = adminC(t, srv).Do(req)
-	resp.Body.Close()
+	setPhase(t, srv, "revealed")
 
 	// Fetch scores
 	resp, _ = alicec.Get(user + "scores")

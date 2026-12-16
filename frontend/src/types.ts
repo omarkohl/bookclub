@@ -20,9 +20,13 @@ export interface Book {
   created_at?: string;
 }
 
+export type Phase = "nominating" | "voting" | "revealed";
+
 export interface Settings {
   credit_budget: number;
-  voting_state: string;
+  phase: Phase;
+  /** Changes with every phase change. */
+  phase_change_id: number;
   require_login_method: boolean;
   email_enabled: boolean;
 }
