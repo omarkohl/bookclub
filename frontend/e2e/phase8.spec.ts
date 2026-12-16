@@ -40,15 +40,15 @@ test.describe("Phase 8: Book management", () => {
     await expect(nomSection.getByText("EditTest Book")).toBeVisible();
 
     // Click edit
-    await nomSection
-      .getByRole("button", { name: /edit/i })
-      .click();
+    await nomSection.getByRole("button", { name: /edit/i }).click();
 
     // Edit form should appear with pre-filled values
     await expect(nomSection.getByLabel("Edit book title")).toHaveValue(
       "EditTest Book",
     );
-    await nomSection.getByLabel("Edit book title").fill("EditTest Book Updated");
+    await nomSection
+      .getByLabel("Edit book title")
+      .fill("EditTest Book Updated");
     await nomSection.getByLabel("Edit description").fill("New desc");
     await nomSection.getByRole("button", { name: /save/i }).click();
 
@@ -122,9 +122,7 @@ test.describe("Phase 8: Book management", () => {
     await editTitle.fill("BacklogEdit Updated");
     await backlogSection.getByRole("button", { name: /save/i }).click();
 
-    await expect(
-      backlogSection.getByText("BacklogEdit Updated"),
-    ).toBeVisible();
+    await expect(backlogSection.getByText("BacklogEdit Updated")).toBeVisible();
 
     // Cleanup
     page.on("dialog", (dialog) => dialog.accept());
@@ -213,9 +211,7 @@ test.describe("Phase 8: Book management", () => {
       has: page.getByRole("heading", { name: "Nominated Books" }),
     });
 
-    await expect(
-      adminNomSection.getByText("Nominated by Alice"),
-    ).toBeVisible();
+    await expect(adminNomSection.getByText("Nominated by Alice")).toBeVisible();
 
     // Cleanup: delete via admin
     page.on("dialog", (dialog) => dialog.accept());
@@ -309,9 +305,7 @@ test.describe("Phase 8: Book management", () => {
       has: page.getByRole("heading", { name: "Nominated Books" }),
     });
     await expect(adminNomSection.getByText("NominateFor Book")).toBeVisible();
-    await expect(
-      adminNomSection.getByText("Nominated by Bob"),
-    ).toBeVisible();
+    await expect(adminNomSection.getByText("Nominated by Bob")).toBeVisible();
 
     // Cleanup
     page.on("dialog", (dialog) => dialog.accept());

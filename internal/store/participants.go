@@ -29,8 +29,8 @@ func (s *ParticipantStore) Create(name string) (*model.Participant, error) {
 func (s *ParticipantStore) GetByID(id int) (*model.Participant, error) {
 	p := &model.Participant{}
 	err := s.db.QueryRow(
-		"SELECT id, name, created_at FROM participants WHERE id = ?", id,
-	).Scan(&p.ID, &p.Name, &p.CreatedAt)
+		"SELECT id, name, password_hash IS NOT NULL, created_at FROM participants WHERE id = ?", id,
+	).Scan(&p.ID, &p.Name, &p.HasPassword, &p.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get participant %d: %w", id, err)
 	}
@@ -38,7 +38,7 @@ func (s *ParticipantStore) GetByID(id int) (*model.Participant, error) {
 }
 
 func (s *ParticipantStore) List() ([]model.Participant, error) {
-	rows, err := s.db.Query("SELECT id, name, created_at FROM participants ORDER BY name")
+	rows, err := s.db.Query("SELECT id, name, password_hash IS NOT NULL, created_at FROM participants ORDER BY name")
 	if err != nil {
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
@@ -47,7 +47,7 @@ func (s *ParticipantStore) List() ([]model.Participant, error) {
 	var participants []model.Participant
 	for rows.Next() {
 		var p model.Participant
-		if err := rows.Scan(&p.ID, &p.Name, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.HasPassword, &p.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan participant: %w", err)
 		}
 		participants = append(participants, p)
@@ -89,4 +89,30 @@ func (s *ParticipantStore) Delete(id int) error {
 	}
 
 	return tx.Commit()
+}
+
+// PasswordHash returns the bcrypt hash of a participant's password, or "" if none is set.
+func (s *ParticipantStore) PasswordHash(id int) (string, error) {
+	var h sql.NullString
+	err := s.db.QueryRow("SELECT password_hash FROM participants WHERE id = ?", id).Scan(&h)
+	if err != nil {
+		return "", fmt.Errorf("get password hash %d: %w", id, err)
+	}
+	return h.String, nil
+}
+
+// SetPasswordHash sets (or with "" clears) a participant's password hash.
+func (s *ParticipantStore) SetPasswordHash(id int, hash string) error {
+	var v any
+	if hash != "" {
+		v = hash
+	}
+	res, err := s.db.Exec("UPDATE participants SET password_hash = ? WHERE id = ?", v, id)
+	if err != nil {
+		return fmt.Errorf("set password hash %d: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }

@@ -18,8 +18,8 @@ func NewSettingsStore(db *sql.DB) *SettingsStore {
 func (s *SettingsStore) Get() (*model.Settings, error) {
 	settings := &model.Settings{}
 	err := s.db.QueryRow(
-		"SELECT credit_budget, voting_state, pins_enabled FROM settings WHERE id = 1",
-	).Scan(&settings.CreditBudget, &settings.VotingState, &settings.PinsEnabled)
+		"SELECT credit_budget, voting_state, require_login_method FROM settings WHERE id = 1",
+	).Scan(&settings.CreditBudget, &settings.VotingState, &settings.RequireLoginMethod)
 	if err != nil {
 		return nil, fmt.Errorf("get settings: %w", err)
 	}
@@ -28,8 +28,8 @@ func (s *SettingsStore) Get() (*model.Settings, error) {
 
 func (s *SettingsStore) Update(settings *model.Settings) error {
 	_, err := s.db.Exec(
-		"UPDATE settings SET credit_budget = ?, voting_state = ?, pins_enabled = ? WHERE id = 1",
-		settings.CreditBudget, settings.VotingState, settings.PinsEnabled,
+		"UPDATE settings SET credit_budget = ?, voting_state = ?, require_login_method = ? WHERE id = 1",
+		settings.CreditBudget, settings.VotingState, settings.RequireLoginMethod,
 	)
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)

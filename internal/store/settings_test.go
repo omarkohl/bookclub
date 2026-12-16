@@ -21,8 +21,8 @@ func TestSettingsStore_DefaultValues(t *testing.T) {
 	if s.VotingState != "open" {
 		t.Errorf("expected voting_state=open, got %q", s.VotingState)
 	}
-	if s.PinsEnabled {
-		t.Error("expected pins_enabled=false")
+	if s.RequireLoginMethod {
+		t.Error("expected require_login_method=false")
 	}
 }
 
@@ -31,9 +31,9 @@ func TestSettingsStore_Update(t *testing.T) {
 	ss := store.NewSettingsStore(db)
 
 	err := ss.Update(&model.Settings{
-		CreditBudget: 200,
-		VotingState:  "revealed",
-		PinsEnabled:  true,
+		CreditBudget:       200,
+		VotingState:        "revealed",
+		RequireLoginMethod: true,
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
@@ -49,7 +49,7 @@ func TestSettingsStore_Update(t *testing.T) {
 	if s.VotingState != "revealed" {
 		t.Errorf("expected revealed, got %q", s.VotingState)
 	}
-	if !s.PinsEnabled {
-		t.Error("expected pins_enabled=true")
+	if !s.RequireLoginMethod {
+		t.Error("expected require_login_method=true")
 	}
 }

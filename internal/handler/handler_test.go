@@ -246,7 +246,7 @@ func TestAdminSettings_GetAndUpdate(t *testing.T) {
 	}
 
 	// Update
-	body := bytes.NewBufferString(`{"credit_budget":200,"voting_state":"revealed","pins_enabled":false}`)
+	body := bytes.NewBufferString(`{"credit_budget":200,"voting_state":"revealed"}`)
 	req, _ := http.NewRequest(http.MethodPut, base+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = http.DefaultClient.Do(req)
@@ -270,39 +270,39 @@ func TestAdminSettings_CreditBudgetClearsOverBudgetVotes(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Alice and Bob nominate books
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var aliceBook model.Book
 	json.NewDecoder(resp.Body).Decode(&aliceBook)
 	resp.Body.Close()
 
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Neuromancer","authors":"William Gibson","participant_id":%d}`, bob.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Neuromancer","authors":"William Gibson"}`)
+	resp, _ = bobc.Post(user+"books", "application/json", body)
 	var bobBook model.Book
 	json.NewDecoder(resp.Body).Decode(&bobBook)
 	resp.Body.Close()
 
 	// Alice votes 80 credits (within default 100 budget)
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"participant_id":%d,"votes":[{"book_id":%d,"credits":50},{"book_id":%d,"credits":30}]}`,
-		alice.ID, aliceBook.ID, bobBook.ID))
-	resp, _ = http.Post(user+"votes", "application/json", body)
+		`{"votes":[{"book_id":%d,"credits":50},{"book_id":%d,"credits":30}]}`,
+		aliceBook.ID, bobBook.ID))
+	resp, _ = alicec.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
 	// Bob votes 40 credits
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"participant_id":%d,"votes":[{"book_id":%d,"credits":40}]}`,
-		bob.ID, aliceBook.ID))
-	resp, _ = http.Post(user+"votes", "application/json", body)
+		`{"votes":[{"book_id":%d,"credits":40}]}`,
+		aliceBook.ID))
+	resp, _ = bobc.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
 	// Admin lowers budget to 50 — Alice (80) is over, Bob (40) is fine
-	body = bytes.NewBufferString(`{"credit_budget":50,"voting_state":"open","pins_enabled":false}`)
+	body = bytes.NewBufferString(`{"credit_budget":50,"voting_state":"open"}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = http.DefaultClient.Do(req)
@@ -323,7 +323,7 @@ func TestAdminSettings_CreditBudgetClearsOverBudgetVotes(t *testing.T) {
 	}
 
 	// Alice's votes should be cleared
-	resp, _ = http.Get(fmt.Sprintf("%svotes?participant_id=%d", user, alice.ID))
+	resp, _ = alicec.Get(user + "votes")
 	var aliceVotes []model.Vote
 	json.NewDecoder(resp.Body).Decode(&aliceVotes)
 	resp.Body.Close()
@@ -332,7 +332,7 @@ func TestAdminSettings_CreditBudgetClearsOverBudgetVotes(t *testing.T) {
 	}
 
 	// Bob's votes should remain
-	resp, _ = http.Get(fmt.Sprintf("%svotes?participant_id=%d", user, bob.ID))
+	resp, _ = bobc.Get(user + "votes")
 	var bobVotes []model.Vote
 	json.NewDecoder(resp.Body).Decode(&bobVotes)
 	resp.Body.Close()
@@ -348,24 +348,25 @@ func TestAdminSettings_BudgetPreview(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Nominate books and vote
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
 
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"participant_id":%d,"votes":[{"book_id":%d,"credits":80}]}`, alice.ID, book.ID))
-	resp, _ = http.Post(user+"votes", "application/json", body)
+		`{"votes":[{"book_id":%d,"credits":80}]}`, book.ID))
+	resp, _ = alicec.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"participant_id":%d,"votes":[{"book_id":%d,"credits":40}]}`, bob.ID, book.ID))
-	resp, _ = http.Post(user+"votes", "application/json", body)
+		`{"votes":[{"book_id":%d,"credits":40}]}`, book.ID))
+	resp, _ = bobc.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
 	// Preview: budget=50 should affect Alice (80) but not Bob (40)
@@ -393,7 +394,7 @@ func TestAdminSettings_InvalidVotingState(t *testing.T) {
 	defer srv.Close()
 	base := srv.URL + "/api/testclub/admin/testadmin/"
 
-	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"invalid","pins_enabled":false}`)
+	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"invalid"}`)
 	req, _ := http.NewRequest(http.MethodPut, base+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := http.DefaultClient.Do(req)
@@ -422,9 +423,10 @@ func TestUserBooks_NominateAndList(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
 	// List empty
-	resp, _ := http.Get(user + "books")
+	resp, _ := alicec.Get(user + "books")
 	var list []model.Book
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
@@ -433,9 +435,8 @@ func TestUserBooks_NominateAndList(t *testing.T) {
 	}
 
 	// Nominate
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","description":"Sci-fi","participant_id":%d}`, alice.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert","description":"Sci-fi"}`)
+	resp, _ = alicec.Post(user+"books", "application/json", body)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", resp.StatusCode)
 	}
@@ -450,7 +451,7 @@ func TestUserBooks_NominateAndList(t *testing.T) {
 	}
 
 	// List should have 1
-	resp, _ = http.Get(user + "books")
+	resp, _ = alicec.Get(user + "books")
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
 	if len(list) != 1 {
@@ -458,7 +459,7 @@ func TestUserBooks_NominateAndList(t *testing.T) {
 	}
 
 	// Get by ID
-	resp, _ = http.Get(fmt.Sprintf("%sbooks/%d", user, book.ID))
+	resp, _ = alicec.Get(fmt.Sprintf("%sbooks/%d", user, book.ID))
 	var got model.Book
 	json.NewDecoder(resp.Body).Decode(&got)
 	resp.Body.Close()
@@ -474,24 +475,23 @@ func TestUserBooks_ReplacesOldNomination(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
 	// First nomination
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	resp.Body.Close()
 
 	// Second nomination replaces first
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Neuromancer","authors":"William Gibson","participant_id":%d}`, alice.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Neuromancer","authors":"William Gibson"}`)
+	resp, _ = alicec.Post(user+"books", "application/json", body)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	// Only one nominated book
-	resp, _ = http.Get(user + "books")
+	resp, _ = alicec.Get(user + "books")
 	var list []model.Book
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
@@ -503,7 +503,7 @@ func TestUserBooks_ReplacesOldNomination(t *testing.T) {
 	}
 
 	// Old one should be in backlog
-	resp, _ = http.Get(user + "backlog")
+	resp, _ = alicec.Get(user + "backlog")
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
 	if len(list) != 1 {
@@ -521,16 +521,16 @@ func TestUserBooks_DeleteOwnNomination(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
 
 	req, _ := http.NewRequest(http.MethodDelete, fmt.Sprintf("%sbooks/%d", user, book.ID), nil)
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = alicec.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("expected 204, got %d", resp.StatusCode)
@@ -544,18 +544,18 @@ func TestUserBooks_NominationBlockedWhenRevealed(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
 	// Set voting to revealed
-	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed","pins_enabled":false}`)
+	body := bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed"}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := http.DefaultClient.Do(req)
 	resp.Body.Close()
 
 	// Try to nominate
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ = alicec.Post(user+"books", "application/json", body)
 	if resp.StatusCode != http.StatusConflict {
 		t.Errorf("expected 409, got %d", resp.StatusCode)
 	}
@@ -569,10 +569,11 @@ func TestUserBooks_NominateFromBacklog(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
 	// Add to backlog
 	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
-	resp, _ := http.Post(user+"backlog", "application/json", body)
+	resp, _ := alicec.Post(user+"backlog", "application/json", body)
 	var backlogBook model.Book
 	json.NewDecoder(resp.Body).Decode(&backlogBook)
 	resp.Body.Close()
@@ -582,8 +583,8 @@ func TestUserBooks_NominateFromBacklog(t *testing.T) {
 
 	// Nominate from backlog
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"book_id":%d,"participant_id":%d}`, backlogBook.ID, alice.ID))
-	resp, _ = http.Post(user+"books/nominate-from-backlog", "application/json", body)
+		`{"book_id":%d}`, backlogBook.ID))
+	resp, _ = alicec.Post(user+"books/nominate-from-backlog", "application/json", body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
@@ -599,9 +600,10 @@ func TestUserBooks_BacklogCRUD(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
 	user := srv.URL + "/api/testclub/"
+	uc := loginAs(t, srv, createParticipant(t, srv.URL+"/api/testclub/admin/testadmin/", "User").ID)
 
 	// List empty backlog
-	resp, _ := http.Get(user + "backlog")
+	resp, _ := uc.Get(user + "backlog")
 	var list []model.Book
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
@@ -611,14 +613,14 @@ func TestUserBooks_BacklogCRUD(t *testing.T) {
 
 	// Add to backlog
 	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
-	resp, _ = http.Post(user+"backlog", "application/json", body)
+	resp, _ = uc.Post(user+"backlog", "application/json", body)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	// List backlog
-	resp, _ = http.Get(user + "backlog")
+	resp, _ = uc.Get(user + "backlog")
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
 	if len(list) != 1 {
@@ -628,14 +630,14 @@ func TestUserBooks_BacklogCRUD(t *testing.T) {
 	// Delete backlog book (should work even when voting is revealed)
 	bookID := list[0].ID
 	req, _ := http.NewRequest(http.MethodDelete, fmt.Sprintf("%sbooks/%d", user, bookID), nil)
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = uc.Do(req)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("expected 204 for backlog delete, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	// Verify backlog is empty
-	resp, _ = http.Get(user + "backlog")
+	resp, _ = uc.Get(user + "backlog")
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
 	if len(list) != 0 {
@@ -650,30 +652,21 @@ func TestUserBooks_ValidationErrors(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
 	// Missing title
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400 for missing title, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 
 	// Missing authors
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","participant_id":%d}`, alice.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Dune"}`)
+	resp, _ = alicec.Post(user+"books", "application/json", body)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400 for missing authors, got %d", resp.StatusCode)
-	}
-	resp.Body.Close()
-
-	// Missing participant_id
-	body = bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
-	resp, _ = http.Post(user+"books", "application/json", body)
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("expected 400 for missing participant_id, got %d", resp.StatusCode)
 	}
 	resp.Body.Close()
 }
@@ -685,20 +678,20 @@ func TestAdminBooks_ListDeleteMoveToBacklog(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Alice nominates
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var aliceBook model.Book
 	json.NewDecoder(resp.Body).Decode(&aliceBook)
 	resp.Body.Close()
 
 	// Bob nominates
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Neuromancer","authors":"William Gibson","participant_id":%d}`, bob.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Neuromancer","authors":"William Gibson"}`)
+	resp, _ = bobc.Post(user+"books", "application/json", body)
 	resp.Body.Close()
 
 	// Admin lists all books
@@ -784,21 +777,21 @@ func TestUserBooks_EditOwnNomination(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
 	// Create nomination
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","description":"Old desc","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert","description":"Old desc"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
 
-	// Alice edits her own book (participant_id required for nominated books)
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune Messiah","authors":"Frank Herbert","description":"New desc","link":"https://new.com","participant_id":%d}`, alice.ID))
+	// Alice edits her own book
+	body = bytes.NewBufferString(
+		`{"title":"Dune Messiah","authors":"Frank Herbert","description":"New desc","link":"https://new.com"}`)
 	req, _ := http.NewRequest(http.MethodPut, fmt.Sprintf("%sbooks/%d", user, book.ID), body)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = alicec.Do(req)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
@@ -824,22 +817,22 @@ func TestUserBooks_CannotEditOthersNomination(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Alice nominates
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
 
 	// Bob tries to edit Alice's nomination — should fail
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Changed","authors":"Changed","participant_id":%d}`, bob.ID))
+	body = bytes.NewBufferString(`{"title":"Changed","authors":"Changed"}`)
 	req, _ := http.NewRequest(http.MethodPut, fmt.Sprintf("%sbooks/%d", user, book.ID), body)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = bobc.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("expected 403, got %d", resp.StatusCode)
@@ -850,10 +843,11 @@ func TestUserBooks_EditBacklogBook(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
 	user := srv.URL + "/api/testclub/"
+	uc := loginAs(t, srv, createParticipant(t, srv.URL+"/api/testclub/admin/testadmin/", "User").ID)
 
 	// Add to backlog
 	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
-	resp, _ := http.Post(user+"backlog", "application/json", body)
+	resp, _ := uc.Post(user+"backlog", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
@@ -862,7 +856,7 @@ func TestUserBooks_EditBacklogBook(t *testing.T) {
 	body = bytes.NewBufferString(`{"title":"Dune Messiah","authors":"Frank Herbert","description":"Updated"}`)
 	req, _ := http.NewRequest(http.MethodPut, fmt.Sprintf("%sbooks/%d", user, book.ID), body)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = uc.Do(req)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
@@ -885,10 +879,10 @@ func TestUserBooks_EditValidation(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
@@ -897,7 +891,7 @@ func TestUserBooks_EditValidation(t *testing.T) {
 	body = bytes.NewBufferString(`{"authors":"Frank Herbert"}`)
 	req, _ := http.NewRequest(http.MethodPut, fmt.Sprintf("%sbooks/%d", user, book.ID), body)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = alicec.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400 for missing title, got %d", resp.StatusCode)
@@ -907,7 +901,7 @@ func TestUserBooks_EditValidation(t *testing.T) {
 	body = bytes.NewBufferString(`{"title":"Dune"}`)
 	req, _ = http.NewRequest(http.MethodPut, fmt.Sprintf("%sbooks/%d", user, book.ID), body)
 	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = alicec.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400 for missing authors, got %d", resp.StatusCode)
@@ -953,30 +947,26 @@ func TestUserBooks_MoveOwnNominationToBacklog(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Alice nominates
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var aliceBook model.Book
 	json.NewDecoder(resp.Body).Decode(&aliceBook)
 	resp.Body.Close()
 
 	// Bob nominates
-	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Neuromancer","authors":"William Gibson","participant_id":%d}`, bob.ID))
-	resp, _ = http.Post(user+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Neuromancer","authors":"William Gibson"}`)
+	resp, _ = bobc.Post(user+"books", "application/json", body)
 	var bobBook model.Book
 	json.NewDecoder(resp.Body).Decode(&bobBook)
 	resp.Body.Close()
 
 	// Alice moves own nomination to backlog
-	body = bytes.NewBufferString(fmt.Sprintf(`{"participant_id":%d}`, alice.ID))
-	req, _ := http.NewRequest(http.MethodPost,
-		fmt.Sprintf("%sbooks/%d/move-to-backlog", user, aliceBook.ID), body)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = alicec.Post(fmt.Sprintf("%sbooks/%d/move-to-backlog", user, aliceBook.ID), "application/json", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
@@ -987,13 +977,7 @@ func TestUserBooks_MoveOwnNominationToBacklog(t *testing.T) {
 		t.Errorf("expected backlog, got %q", moved.Status)
 	}
 
-	// Bob cannot move Alice's (now backlog) book — but let's test Bob can't move his own via wrong ID
-	// Bob tries to move Alice's old book (now backlog, not nominated) — should fail
-	body = bytes.NewBufferString(fmt.Sprintf(`{"participant_id":%d}`, bob.ID))
-	req, _ = http.NewRequest(http.MethodPost,
-		fmt.Sprintf("%sbooks/%d/move-to-backlog", user, bobBook.ID), body)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = bobc.Post(fmt.Sprintf("%sbooks/%d/move-to-backlog", user, bobBook.ID), "application/json", nil)
 	// Bob can move his own — should succeed
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 for Bob moving own, got %d", resp.StatusCode)
@@ -1008,22 +992,19 @@ func TestUserBooks_CannotMoveOthersNomination(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Alice nominates
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var aliceBook model.Book
 	json.NewDecoder(resp.Body).Decode(&aliceBook)
 	resp.Body.Close()
 
 	// Bob tries to move Alice's nomination to backlog — should fail
-	body = bytes.NewBufferString(fmt.Sprintf(`{"participant_id":%d}`, bob.ID))
-	req, _ := http.NewRequest(http.MethodPost,
-		fmt.Sprintf("%sbooks/%d/move-to-backlog", user, aliceBook.ID), body)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	resp, _ = bobc.Post(fmt.Sprintf("%sbooks/%d/move-to-backlog", user, aliceBook.ID), "application/json", nil)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("expected 403, got %d", resp.StatusCode)
@@ -1034,8 +1015,9 @@ func TestScores_BlockedWhenNotRevealed(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()
 	user := srv.URL + "/api/testclub/"
+	uc := loginAs(t, srv, createParticipant(t, srv.URL+"/api/testclub/admin/testadmin/", "User").ID)
 
-	resp, _ := http.Get(user + "scores")
+	resp, _ := uc.Get(user + "scores")
 	if resp.StatusCode != http.StatusConflict {
 		t.Errorf("expected 409 when voting not revealed, got %d", resp.StatusCode)
 	}
@@ -1049,36 +1031,37 @@ func TestScores_IncludesVoteDetails(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
+	alicec := loginAs(t, srv, alice.ID)
 	bob := createParticipant(t, admin, "Bob")
+	bobc := loginAs(t, srv, bob.ID)
 
 	// Alice nominates a book
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
 
 	// Alice votes 16 credits, Bob votes 25 credits
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"participant_id":%d,"votes":[{"book_id":%d,"credits":16}]}`, alice.ID, book.ID))
-	resp, _ = http.Post(user+"votes", "application/json", body)
+		`{"votes":[{"book_id":%d,"credits":16}]}`, book.ID))
+	resp, _ = alicec.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
 	body = bytes.NewBufferString(fmt.Sprintf(
-		`{"participant_id":%d,"votes":[{"book_id":%d,"credits":25}]}`, bob.ID, book.ID))
-	resp, _ = http.Post(user+"votes", "application/json", body)
+		`{"votes":[{"book_id":%d,"credits":25}]}`, book.ID))
+	resp, _ = bobc.Post(user+"votes", "application/json", body)
 	resp.Body.Close()
 
 	// Reveal voting
-	body = bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed","pins_enabled":false}`)
+	body = bytes.NewBufferString(`{"credit_budget":100,"voting_state":"revealed"}`)
 	req, _ := http.NewRequest(http.MethodPut, admin+"settings", body)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ = http.DefaultClient.Do(req)
 	resp.Body.Close()
 
 	// Fetch scores
-	resp, _ = http.Get(user + "scores")
+	resp, _ = alicec.Get(user + "scores")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
@@ -1154,17 +1137,15 @@ func TestAdminParticipantStats(t *testing.T) {
 	}
 
 	// Alice nominates a book
-	body = bytes.NewBufferString(fmt.Sprintf(`{"title":"Dune","authors":"Herbert","participant_id":%d}`, alice.ID))
-	resp, _ = http.Post(clubBase+"books", "application/json", body)
+	body = bytes.NewBufferString(`{"title":"Dune","authors":"Herbert"}`)
+	resp, _ = loginAs(t, srv, alice.ID).Post(clubBase+"books", "application/json", body)
 	var nominatedBook model.Book
 	json.NewDecoder(resp.Body).Decode(&nominatedBook)
 	resp.Body.Close()
 
 	// Bob votes on Alice's book
-	voteBody := bytes.NewBufferString(fmt.Sprintf(`{"participant_id":%d,"votes":[{"book_id":%d,"credits":25}]}`, bob.ID, nominatedBook.ID))
-	req, _ := http.NewRequest(http.MethodPost, clubBase+"votes", voteBody)
-	req.Header.Set("Content-Type", "application/json")
-	resp, _ = http.DefaultClient.Do(req)
+	voteBody := bytes.NewBufferString(fmt.Sprintf(`{"votes":[{"book_id":%d,"credits":25}]}`, nominatedBook.ID))
+	resp, _ = loginAs(t, srv, bob.ID).Post(clubBase+"votes", "application/json", voteBody)
 	resp.Body.Close()
 
 	// Re-fetch stats
@@ -1198,9 +1179,9 @@ func TestUserVotes_RejectsBookNotNominated(t *testing.T) {
 	user := srv.URL + "/api/testclub/"
 
 	alice := createParticipant(t, admin, "Alice")
-	body := bytes.NewBufferString(fmt.Sprintf(
-		`{"title":"Dune","authors":"Frank Herbert","participant_id":%d}`, alice.ID))
-	resp, _ := http.Post(user+"books", "application/json", body)
+	alicec := loginAs(t, srv, alice.ID)
+	body := bytes.NewBufferString(`{"title":"Dune","authors":"Frank Herbert"}`)
+	resp, _ := alicec.Post(user+"books", "application/json", body)
 	var book model.Book
 	json.NewDecoder(resp.Body).Decode(&book)
 	resp.Body.Close()
@@ -1213,8 +1194,8 @@ func TestUserVotes_RejectsBookNotNominated(t *testing.T) {
 	for name, bookID := range map[string]int{"backlog": book.ID, "deleted": 9999} {
 		t.Run(name, func(t *testing.T) {
 			body := bytes.NewBufferString(fmt.Sprintf(
-				`{"participant_id":%d,"votes":[{"book_id":%d,"credits":10}]}`, alice.ID, bookID))
-			resp, _ := http.Post(user+"votes", "application/json", body)
+				`{"votes":[{"book_id":%d,"credits":10}]}`, bookID))
+			resp, _ := alicec.Post(user+"votes", "application/json", body)
 			resp.Body.Close()
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Errorf("expected 400, got %d", resp.StatusCode)
