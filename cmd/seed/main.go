@@ -7,12 +7,13 @@
 // Flags:
 //
 //	-base-url   Base URL of the running server (default: http://localhost:8080)
-//	-club       Club secret (default: club)
-//	-admin      Admin secret (default: admin)
+//	-club            Club secret (default: club)
+//	-admin-name      Name of an existing admin (required)
+//	-admin-password  That admin's password (required)
 //
 // Example:
 //
-//	go run ./cmd/seed -base-url http://localhost:8080 -club myclub -admin myadmin
+//	go run ./cmd/seed -club myclub -admin-name Olga -admin-password secret123
 package main
 
 import (
@@ -23,27 +24,72 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/cookiejar"
 	"strings"
 )
 
 func main() {
 	baseURL := flag.String("base-url", "http://localhost:8080", "base URL of the running server")
 	clubSecret := flag.String("club", "club", "club secret")
-	adminSecret := flag.String("admin", "admin", "admin secret")
+	adminName := flag.String("admin-name", "", "name of an existing admin")
+	adminPassword := flag.String("admin-password", "", "password of that admin")
 	flag.Parse()
+	if *adminName == "" || *adminPassword == "" {
+		log.Fatal("-admin-name and -admin-password are required")
+	}
 
 	s := &seeder{
-		client:    &http.Client{},
 		userBase:  fmt.Sprintf("%s/api/%s", *baseURL, *clubSecret),
-		adminBase: fmt.Sprintf("%s/api/%s/admin/%s", *baseURL, *clubSecret, *adminSecret),
+		adminBase: fmt.Sprintf("%s/api/%s/admin", *baseURL, *clubSecret),
+		users:     map[int]*http.Client{},
 	}
+	s.admin = s.login(s.adminID(*adminName), *adminPassword)
 	s.run()
 }
 
 type seeder struct {
-	client    *http.Client
+	admin     *http.Client
+	users     map[int]*http.Client
 	userBase  string
 	adminBase string
+}
+
+// adminID finds a participant's id by name in the public list.
+func (s *seeder) adminID(name string) int {
+	resp, err := http.Get(s.userBase + "/participants")
+	must(err)
+	defer func() { _ = resp.Body.Close() }()
+	var list []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	}
+	must(json.NewDecoder(resp.Body).Decode(&list))
+	for _, p := range list {
+		if p.Name == name {
+			return p.ID
+		}
+	}
+	log.Fatalf("no participant named %q", name)
+	return 0
+}
+
+// login returns a client with a session for the participant.
+func (s *seeder) login(id int, password string) *http.Client {
+	jar, err := cookiejar.New(nil)
+	must(err)
+	c := &http.Client{Jar: jar}
+	s.post(c, s.userBase+"/login", map[string]any{"participant_id": id, "password": password}, nil)
+	return c
+}
+
+// as returns a logged-in client for a participant without password.
+func (s *seeder) as(id int) *http.Client {
+	if c, ok := s.users[id]; ok {
+		return c
+	}
+	c := s.login(id, "")
+	s.users[id] = c
+	return c
 }
 
 func (s *seeder) run() {
@@ -162,23 +208,22 @@ func (s *seeder) createParticipant(name string) int {
 	var result struct {
 		ID int `json:"id"`
 	}
-	s.post(s.adminBase+"/participants", body, &result)
+	s.post(s.admin, s.adminBase+"/participants", body, &result)
 	log.Printf("created participant %q (id=%d)", name, result.ID)
 	return result.ID
 }
 
 func (s *seeder) nominateBook(participantID int, title, authors, description, link string) int {
 	body := map[string]any{
-		"title":          title,
-		"authors":        authors,
-		"description":    description,
-		"link":           link,
-		"participant_id": participantID,
+		"title":       title,
+		"authors":     authors,
+		"description": description,
+		"link":        link,
 	}
 	var result struct {
 		ID int `json:"id"`
 	}
-	s.post(s.userBase+"/books", body, &result)
+	s.post(s.as(participantID), s.userBase+"/books", body, &result)
 	log.Printf("nominated book %q (id=%d)", title, result.ID)
 	return result.ID
 }
@@ -193,7 +238,7 @@ func (s *seeder) addToBacklog(title, authors, description, link string) int {
 	var result struct {
 		ID int `json:"id"`
 	}
-	s.post(s.userBase+"/backlog", body, &result)
+	s.post(s.admin, s.adminBase+"/backlog", body, &result)
 	log.Printf("added to backlog %q (id=%d)", title, result.ID)
 	return result.ID
 }
@@ -212,18 +257,15 @@ func (s *seeder) saveVotes(participantID int, entries []voteEntry) {
 	for i, e := range entries {
 		votes[i] = votePayload{BookID: e.bookID, Credits: e.credits}
 	}
-	body := map[string]any{
-		"participant_id": participantID,
-		"votes":          votes,
-	}
-	s.post(s.userBase+"/votes", body, nil)
+	body := map[string]any{"votes": votes}
+	s.post(s.as(participantID), s.userBase+"/votes", body, nil)
 	log.Printf("saved %d vote(s) for participant id=%d", len(entries), participantID)
 }
 
-func (s *seeder) post(url string, body any, out any) {
+func (s *seeder) post(c *http.Client, url string, body any, out any) {
 	data, err := json.Marshal(body)
 	must(err)
-	resp, err := s.client.Post(url, "application/json", bytes.NewReader(data))
+	resp, err := c.Post(url, "application/json", bytes.NewReader(data))
 	must(err)
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
