@@ -9,6 +9,12 @@ type Settings struct {
 	// PhaseChangeID identifies the current phase change (read only).
 	PhaseChangeID      int  `json:"phase_change_id"`
 	RequireLoginMethod bool `json:"require_login_method"`
+	// Timezone is the club time zone (IANA name) for deadlines.
+	Timezone string `json:"timezone"`
+	// Deadlines end their phase automatically. nil = none. Change them
+	// with SetSchedule only.
+	NominatingDeadline *time.Time `json:"nominating_deadline"`
+	VotingDeadline     *time.Time `json:"voting_deadline"`
 	// EmailEnabled is not stored: it is true when SMTP is configured.
 	EmailEnabled bool `json:"email_enabled"`
 }

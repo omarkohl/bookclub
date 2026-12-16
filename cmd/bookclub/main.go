@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"flag"
 	"fmt"
@@ -9,9 +10,12 @@ import (
 	"os"
 	"strings"
 	"time"
+	// Time zone data for images without /usr/share/zoneinfo.
+	_ "time/tzdata"
 
 	"github.com/omar/bookclub/internal/handler"
 	"github.com/omar/bookclub/internal/mail"
+	"github.com/omar/bookclub/internal/scheduler"
 	"github.com/omar/bookclub/internal/store"
 )
 
@@ -50,12 +54,15 @@ func main() {
 		warnEmailOnlyAdmins(db)
 	}
 
+	go scheduler.New(db, time.Now).Run(context.Background())
+
 	h := handler.New(db, handler.Config{
-		ClubSecret: clubSecret,
-		Version:    Version,
-		BuildDate:  BuildDate,
-		Mailer:     mailer,
-		BaseURL:    baseURL,
+		ClubSecret:      clubSecret,
+		Version:         Version,
+		BuildDate:       BuildDate,
+		Mailer:          mailer,
+		BaseURL:         baseURL,
+		DefaultTimezone: defaultTimezone(),
 	})
 
 	addr := fmt.Sprintf(":%s", port)
@@ -152,6 +159,20 @@ func warnEmailOnlyAdmins(db *sql.DB) {
 			log.Printf("warning: admin %q can log in only by email, but email is off. Run: bookclub reset-login --name %q", p.Name, p.Name)
 		}
 	}
+}
+
+// defaultTimezone is the club time zone until an admin sets one: TZ if it
+// names a known zone, else UTC.
+func defaultTimezone() string {
+	tz := os.Getenv("TZ")
+	if tz == "" {
+		return "UTC"
+	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		log.Printf("warning: TZ=%q is not a known time zone; using UTC", tz)
+		return "UTC"
+	}
+	return tz
 }
 
 func envOr(key, fallback string) string {

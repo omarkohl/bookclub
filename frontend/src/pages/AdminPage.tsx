@@ -8,6 +8,7 @@ import type {
   Phase,
 } from "../types";
 import { PHASES } from "../phases";
+import { ScheduleForm } from "../components/ScheduleForm";
 import { BookCard } from "../components/BookCard";
 import { BookEditForm } from "../components/BookEditForm";
 import {
@@ -455,6 +456,12 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
           <p className="mt-2 text-xs text-stone-500">
             {PHASES.find((p) => p.value === settings.phase)?.help}
           </p>
+
+          <ScheduleForm
+            key={settings.phase_change_id}
+            apiBase={apiBase}
+            settings={settings}
+          />
 
           <div className="mt-4">
             <label className="text-sm text-stone-500">

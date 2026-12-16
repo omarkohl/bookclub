@@ -61,6 +61,13 @@ func setupTestServer(t *testing.T) *httptest.Server {
 // setupTestServerWith is setupTestServer with a hook to change the config.
 func setupTestServerWith(t *testing.T, configure func(*handler.Config)) *httptest.Server {
 	t.Helper()
+	srv, _ := setupTestServerDB(t, configure)
+	return srv
+}
+
+// setupTestServerDB is setupTestServerWith that also returns the database.
+func setupTestServerDB(t *testing.T, configure func(*handler.Config)) (*httptest.Server, *sql.DB) {
+	t.Helper()
 	srv, db := setupEmptyServerWith(t, configure)
 	token, err := store.NewSetupTokenStore(db).CreateBootstrap()
 	if err != nil {
@@ -73,7 +80,7 @@ func setupTestServerWith(t *testing.T, configure func(*handler.Config)) *httptes
 		t.Fatalf("bootstrap admin: expected 200, got %d", resp.StatusCode)
 	}
 	adminClients.Store(srv.URL, c)
-	return srv
+	return srv, db
 }
 
 // adminC returns the admin client of a server from setupTestServer.

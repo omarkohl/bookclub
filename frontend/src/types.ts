@@ -27,6 +27,11 @@ export interface Settings {
   phase: Phase;
   /** Changes with every phase change. */
   phase_change_id: number;
+  /** Club time zone (IANA name). */
+  timezone: string;
+  /** In club time with offset, e.g. 2030-01-10T18:00:00+01:00; null = none. */
+  nominating_deadline: string | null;
+  voting_deadline: string | null;
   require_login_method: boolean;
   email_enabled: boolean;
 }
