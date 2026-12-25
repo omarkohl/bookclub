@@ -143,6 +143,9 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
+      queryClient.invalidateQueries({
+        queryKey: ["admin", "participant-stats"],
+      });
       setNewName("");
       setError("");
     },
@@ -161,6 +164,9 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "books"] });
+      queryClient.invalidateQueries({
+        queryKey: ["admin", "participant-stats"],
+      });
     },
   });
 

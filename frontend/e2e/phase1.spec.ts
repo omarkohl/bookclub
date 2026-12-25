@@ -13,9 +13,15 @@ test.afterAll(() => {
 
 test.describe("Phase 1: Participants & Identity Selection", () => {
   test("admin adds and removes participants", async ({ page }) => {
+    // Load the empty status first, so that only a refresh can fill it
+    const statusLoaded = page.waitForResponse("**/participant-stats");
     await page.goto(server.adminUrl);
+    await statusLoaded;
     const participants = page.locator("section").filter({
       has: page.getByRole("heading", { name: "Participants" }),
+    });
+    const status = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Status" }),
     });
 
     // Should see admin page
@@ -33,6 +39,8 @@ test.describe("Phase 1: Participants & Identity Selection", () => {
     await page.getByLabel("Participant name").fill("Bob");
     await page.getByRole("button", { name: "Add", exact: true }).click();
     await expect(participants.getByText("Bob")).toBeVisible();
+    await expect(status.getByText("Alice")).toBeVisible();
+    await expect(status.getByText("Bob")).toBeVisible();
 
     // Should show both participants
     const items = participants.getByRole("listitem");
@@ -42,6 +50,7 @@ test.describe("Phase 1: Participants & Identity Selection", () => {
     await page.getByRole("button", { name: "Delete Alice" }).click();
     await expect(items).toHaveCount(1);
     await expect(participants.getByText("Alice")).not.toBeVisible();
+    await expect(status.getByText("Alice")).not.toBeVisible();
     await expect(participants.getByText("Bob")).toBeVisible();
   });
 
