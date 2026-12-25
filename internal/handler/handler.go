@@ -346,24 +346,8 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 				return
 			}
-			var req struct {
-				Title       string `json:"title"`
-				Authors     string `json:"authors"`
-				Description string `json:"description"`
-				Link        string `json:"link"`
-			}
-			if err := decodeJSON(r, &req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			req.Title = strings.TrimSpace(req.Title)
-			req.Authors = strings.TrimSpace(req.Authors)
-			if req.Title == "" {
-				writeError(w, http.StatusBadRequest, "title is required")
-				return
-			}
-			if req.Authors == "" {
-				writeError(w, http.StatusBadRequest, "authors is required")
+			req, ok := decodeBook(w, r)
+			if !ok {
 				return
 			}
 			// If user already has a nomination, move it to backlog first
@@ -477,24 +461,8 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			}
 			writeJSON(w, http.StatusOK, book)
 		case http.MethodPut:
-			var req struct {
-				Title       string `json:"title"`
-				Authors     string `json:"authors"`
-				Description string `json:"description"`
-				Link        string `json:"link"`
-			}
-			if err := decodeJSON(r, &req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			req.Title = strings.TrimSpace(req.Title)
-			req.Authors = strings.TrimSpace(req.Authors)
-			if req.Title == "" {
-				writeError(w, http.StatusBadRequest, "title is required")
-				return
-			}
-			if req.Authors == "" {
-				writeError(w, http.StatusBadRequest, "authors is required")
+			req, ok := decodeBook(w, r)
+			if !ok {
 				return
 			}
 			// Check ownership for nominated books
@@ -769,6 +737,13 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusBadRequest, "participant_id is required")
 				return
 			}
+			input := bookInput{Title: req.Title, Authors: req.Authors}
+			if req.BookID == nil {
+				if msg := input.validate(); msg != "" {
+					writeError(w, http.StatusBadRequest, msg)
+					return
+				}
+			}
 			// Move existing nomination to backlog
 			existing, err := bs.GetNominationByParticipant(req.ParticipantID)
 			if err == nil && existing != nil {
@@ -787,15 +762,9 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeJSON(w, http.StatusOK, book)
 			} else {
 				// Create new nomination
-				req.Title = strings.TrimSpace(req.Title)
-				req.Authors = strings.TrimSpace(req.Authors)
-				if req.Title == "" || req.Authors == "" {
-					writeError(w, http.StatusBadRequest, "title and authors are required when book_id is not provided")
-					return
-				}
 				book, err := bs.Create(&model.Book{
-					Title:       req.Title,
-					Authors:     req.Authors,
+					Title:       input.Title,
+					Authors:     input.Authors,
 					NominatedBy: &req.ParticipantID,
 					Status:      "nominated",
 				})
@@ -835,24 +804,8 @@ func New(db *sql.DB, cfg Config) http.Handler {
 
 		switch r.Method {
 		case http.MethodPut:
-			var req struct {
-				Title       string `json:"title"`
-				Authors     string `json:"authors"`
-				Description string `json:"description"`
-				Link        string `json:"link"`
-			}
-			if err := decodeJSON(r, &req); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid JSON")
-				return
-			}
-			req.Title = strings.TrimSpace(req.Title)
-			req.Authors = strings.TrimSpace(req.Authors)
-			if req.Title == "" {
-				writeError(w, http.StatusBadRequest, "title is required")
-				return
-			}
-			if req.Authors == "" {
-				writeError(w, http.StatusBadRequest, "authors is required")
+			req, ok := decodeBook(w, r)
+			if !ok {
 				return
 			}
 			updated, err := bs.Update(id, &model.Book{
@@ -933,24 +886,8 @@ func New(db *sql.DB, cfg Config) http.Handler {
 
 // addToBacklog creates a backlog book from the JSON request body.
 func addToBacklog(w http.ResponseWriter, r *http.Request, bs *store.BookStore) {
-	var req struct {
-		Title       string `json:"title"`
-		Authors     string `json:"authors"`
-		Description string `json:"description"`
-		Link        string `json:"link"`
-	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
-		return
-	}
-	req.Title = strings.TrimSpace(req.Title)
-	req.Authors = strings.TrimSpace(req.Authors)
-	if req.Title == "" {
-		writeError(w, http.StatusBadRequest, "title is required")
-		return
-	}
-	if req.Authors == "" {
-		writeError(w, http.StatusBadRequest, "authors is required")
+	req, ok := decodeBook(w, r)
+	if !ok {
 		return
 	}
 	book, err := bs.Create(&model.Book{

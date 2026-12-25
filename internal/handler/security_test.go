@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -268,4 +269,60 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Errorf("%s: API answers must not be cached", path)
 		}
 	}
+}
+
+func TestBooks_FieldsAreValidated(t *testing.T) {
+	srv := setupTestServer(t)
+	alice := createParticipant(t, srv, "Alice")
+	c := loginAs(t, srv, alice.ID)
+	api := srv.URL + "/api/testclub/"
+	resp := postJSON(t, c, api+"backlog", `{"title":"T","authors":"A","link":"https://example.com/book"}`)
+	id := decodeID(t, resp)
+
+	long := func(n int) string { return strings.Repeat("ä", n) }
+	bodies := map[string]string{
+		"javascript link":  `{"title":"T","authors":"A","link":"javascript:alert(1)"}`,
+		"data link":        `{"title":"T","authors":"A","link":"data:text/html,x"}`,
+		"link without URL": `{"title":"T","authors":"A","link":"https://"}`,
+		"long title":       fmt.Sprintf(`{"title":%q,"authors":"A"}`, long(501)),
+		"long authors":     fmt.Sprintf(`{"title":"T","authors":%q}`, long(501)),
+		"long description": fmt.Sprintf(`{"title":"T","authors":"A","description":%q}`, long(5001)),
+		"long link":        fmt.Sprintf(`{"title":"T","authors":"A","link":"https://example.com/%s"}`, long(2000)),
+	}
+	for name, body := range bodies {
+		for _, r := range []struct {
+			c           *http.Client
+			method, url string
+		}{
+			{c, http.MethodPost, api + "books"},
+			{c, http.MethodPost, api + "backlog"},
+			{c, http.MethodPut, fmt.Sprintf("%sbooks/%d", api, id)},
+			{adminC(t, srv), http.MethodPost, srv.URL + adminBase + "backlog"},
+			{adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sbooks/%d", srv.URL, adminBase, id)},
+		} {
+			if st := reqStatus(t, r.c, r.method, r.url, body); st != http.StatusBadRequest {
+				t.Errorf("%s: %s %s: expected 400, got %d", name, r.method, r.url, st)
+			}
+		}
+	}
+	body := fmt.Sprintf(`{"title":%q,"authors":%q,"description":%q,"link":"HTTP://example.com"}`, long(500), long(500), long(5000))
+	if st := reqStatus(t, c, http.MethodPost, api+"books", body); st != http.StatusCreated {
+		t.Errorf("fields at the limit: expected 201, got %d", st)
+	}
+	body = fmt.Sprintf(`{"title":%q,"authors":"A","participant_id":%d}`, long(501), alice.ID)
+	if st := reqStatus(t, adminC(t, srv), http.MethodPost, srv.URL+adminBase+"books/nominate-for-user", body); st != http.StatusBadRequest {
+		t.Errorf("nominate-for-user: expected 400, got %d", st)
+	}
+}
+
+func decodeID(t *testing.T, resp *http.Response) int {
+	t.Helper()
+	defer resp.Body.Close()
+	var b struct {
+		ID int `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&b); err != nil || b.ID == 0 {
+		t.Fatalf("no id in response (%d): %v", resp.StatusCode, err)
+	}
+	return b.ID
 }
