@@ -112,6 +112,12 @@ Sent by the background job (every minute), only to confirmed addresses and only 
 
 If email is turned off, participants who have only an address cannot log in; the server logs a warning for such admins. Use `bookclub reset-login` to give them a password.
 
+### HTTP Protections
+
+`internal/handler/security.go` applies these to every request:
+
+- Request bodies are limited to 1 MiB. The server has read and write timeouts.
+
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.

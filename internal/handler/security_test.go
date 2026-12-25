@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -201,5 +202,13 @@ func TestEmail_ConfirmationMailsAreLimited(t *testing.T) {
 	offset.Store(int64(time.Hour + time.Minute))
 	if st := send(alice, 7); st != http.StatusAccepted {
 		t.Errorf("after an hour: expected 202, got %d", st)
+	}
+}
+
+func TestRequestBody_IsLimited(t *testing.T) {
+	srv := setupTestServer(t)
+	body := `{"participant_id":1,"password":"` + strings.Repeat("a", 2<<20) + `"}`
+	if st := reqStatus(t, newClient(t), http.MethodPost, srv.URL+"/api/testclub/login", body); st != http.StatusRequestEntityTooLarge {
+		t.Errorf("expected 413, got %d", st)
 	}
 }

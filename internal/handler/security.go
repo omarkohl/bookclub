@@ -1,16 +1,33 @@
 package handler
 
 import (
+	"net/http"
 	"sync"
 	"time"
 )
 
 const (
+	// maxBodyBytes is far above the largest valid request (a book with a
+	// long description).
+	maxBodyBytes = 1 << 20
+
 	// A member can ask for this many confirmation emails per window. They
 	// go to any address, so without a limit the server could send spam.
 	maxConfirmationMails   = 5
 	confirmationMailWindow = time.Hour
 )
+
+// secure adds the protections that apply to every request.
+func secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > maxBodyBytes {
+			writeError(w, http.StatusRequestEntityTooLarge, "request too large")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		next.ServeHTTP(w, r)
+	})
+}
 
 // rateLimiter allows max events per window for each participant. It is in
 // memory and resets on restart, which is acceptable.

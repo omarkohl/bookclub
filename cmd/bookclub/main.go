@@ -73,7 +73,17 @@ func main() {
 
 	addr := fmt.Sprintf(":%s", port)
 	log.Printf("listening on %s (club=/%s/ admin=/%s/admin/)", addr, clubSecret, clubSecret)
-	if err := http.ListenAndServe(addr, h); err != nil {
+	srv := &http.Server{
+		Addr:    addr,
+		Handler: h,
+		// Slow clients must not hold connections open without end.
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		// Longer than sending an email may take (45 s).
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  2 * time.Minute,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
 }
