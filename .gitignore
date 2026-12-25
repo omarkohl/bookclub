@@ -22,3 +22,4 @@ frontend/playwright-report/
 
 # OS
 .DS_Store
+.jip.local.toml
