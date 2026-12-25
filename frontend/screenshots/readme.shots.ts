@@ -102,7 +102,7 @@ test.beforeAll(async () => {
   // This ends the session that as("Bob") uses, so it comes after his votes.
   await server.adminFetch(
     `${server.adminApiBase}/participants/${ids.Bob}/email`,
-    json({ email: "bob@example.com" }, "PUT"),
+    json({ email: "bob@example.com", skip_confirmation: true }, "PUT"),
   );
 
   await server.adminFetch(

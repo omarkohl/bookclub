@@ -115,7 +115,7 @@ Set `BOOKCLUB_SMTP_HOST` to turn on email. Then `BOOKCLUB_BASE_URL` and `BOOKCLU
 
 Use **Send test email** in the admin UI to check the settings.
 
-With email on, members can add an email address in **Account** and then log in with a link sent by email. If they open the link on another device (e.g. their phone), it shows a code to enter on the device where they started. Email addresses are visible only to their owner and to admins.
+With email on, members can add an email address in **Account** and then log in with a link sent by email. If they open the link on another device (e.g. their phone), it shows a code to enter on the device where they started. Admins can also add an address for a member in the admin UI; the member gets a confirmation link, unless the admin skips the confirmation. Email addresses are visible only to their owner and to admins.
 
 Members with an address also get reminder emails: when a phase starts, and 24 hours before a deadline if they have not nominated or have credits left. Each member chooses which ones in **Account**; every email has an unsubscribe link.
 

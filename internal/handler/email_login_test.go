@@ -156,13 +156,113 @@ func TestEmail_PrivacyOfPublicList(t *testing.T) {
 	}
 }
 
-func TestEmail_AdminSetsAndClears(t *testing.T) {
+// adminParticipant returns a participant as admins see it.
+func adminParticipant(t *testing.T, srv *httptest.Server, id int) model.Participant {
+	t.Helper()
+	resp, err := adminC(t, srv).Get(srv.URL + adminBase + "participants")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var list []model.Participant
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range list {
+		if p.ID == id {
+			return p
+		}
+	}
+	t.Fatalf("participant %d not found", id)
+	return model.Participant{}
+}
+
+func TestEmail_AdminSetNeedsConfirmationByDefault(t *testing.T) {
+	srv, rec := setupMailServer(t)
+	alice := createParticipant(t, srv, "Alice")
+	old := loginAs(t, srv, alice.ID)
+	url := fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID)
+
+	resp := doJSON(t, adminC(t, srv), http.MethodPut, url, `{"email":" Alice@example.com"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", resp.StatusCode)
+	}
+	if to := rec.Last().To; to != "alice@example.com" {
+		t.Errorf("the link should go to the new address, got %q", to)
+	}
+	if p := adminParticipant(t, srv, alice.ID); p.Email != "" || p.PendingEmail != "alice@example.com" {
+		t.Errorf("before confirmation: got email %q, pending %q", p.Email, p.PendingEmail)
+	}
+	if _, st := me(t, srv, old); st != http.StatusOK {
+		t.Errorf("nothing may change before confirmation, got %d", st)
+	}
+	resp, _ = http.Get(srv.URL + "/api/testclub/participants")
+	raw := new(strings.Builder)
+	_, _ = io.Copy(raw, resp.Body)
+	resp.Body.Close()
+	if strings.Contains(raw.String(), "alice@example.com") {
+		t.Errorf("public list leaks the pending address: %s", raw.String())
+	}
+
+	resp = postJSON(t, newClient(t), srv.URL+"/api/testclub/confirm-email/"+linkToken(t, confirmLinkRe, rec.Last()), "")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("confirm: expected 200, got %d", resp.StatusCode)
+	}
+	if p := adminParticipant(t, srv, alice.ID); p.Email != "alice@example.com" || p.PendingEmail != "" {
+		t.Errorf("after confirmation: got email %q, pending %q", p.Email, p.PendingEmail)
+	}
+	// Whoever was logged in by name only must log in again.
+	if _, st := me(t, srv, old); st != http.StatusUnauthorized {
+		t.Errorf("old session: expected 401, got %d", st)
+	}
+}
+
+func TestEmail_AdminSetErrors(t *testing.T) {
+	srv, rec := setupMailServer(t)
+	alice := emailUser(t, srv, rec)
+	bob := createParticipant(t, srv, "Bob")
+	n := len(rec.Sent())
+	for _, tc := range []struct {
+		name string
+		id   int
+		body string
+		want int
+	}{
+		{"address of another member", bob.ID, `{"email":"alice@example.com"}`, http.StatusConflict},
+		{"invalid address", bob.ID, `{"email":"nope"}`, http.StatusBadRequest},
+		{"unknown participant", 9999, `{"email":"x@example.com"}`, http.StatusNotFound},
+		{"address is already set", alice.ID, `{"email":"alice@example.com"}`, http.StatusOK},
+	} {
+		resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, tc.id), tc.body)
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: expected %d, got %d", tc.name, tc.want, resp.StatusCode)
+		}
+	}
+	if len(rec.Sent()) != n {
+		t.Error("none of these may send a mail")
+	}
+}
+
+func TestEmail_AdminConfirmationNeedsEmailEnabled(t *testing.T) {
+	srv := setupTestServer(t)
+	alice := createParticipant(t, srv, "Alice")
+	resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID), `{"email":"a@example.com"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("expected 409, got %d", resp.StatusCode)
+	}
+}
+
+func TestEmail_AdminSkipsConfirmationAndClears(t *testing.T) {
 	srv, _ := setupMailServer(t)
 	ac := adminC(t, srv)
 	alice := createParticipant(t, srv, "Alice")
 	url := fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID)
 
-	resp := doJSON(t, ac, http.MethodPut, url, `{"email":"alice@example.com"}`)
+	resp := doJSON(t, ac, http.MethodPut, url, `{"email":"alice@example.com","skip_confirmation":true}`)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
@@ -354,7 +454,7 @@ func TestMagicLink_EmailChangeInvalidatesPendingLink(t *testing.T) {
 	alice := emailUser(t, srv, rec)
 	a := newClient(t)
 	token := requestLink(t, srv, rec, a, alice.ID)
-	resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID), `{"email":"new@example.com"}`)
+	resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID), `{"email":"new@example.com","skip_confirmation":true}`)
 	resp.Body.Close()
 	if _, st := openLink(t, srv, a, token, ""); st != http.StatusNotFound {
 		t.Errorf("expected 404 for a link to the old address, got %d", st)
@@ -431,7 +531,7 @@ func TestPassword_CannotRemoveWhileEmailIsOff(t *testing.T) {
 	alice := createParticipant(t, srv, "Alice")
 	c := loginAs(t, srv, alice.ID)
 	setPassword(t, srv, c, `{"new_password":"alicepass"}`)
-	resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID), `{"email":"alice@example.com"}`)
+	resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID), `{"email":"alice@example.com","skip_confirmation":true}`)
 	resp.Body.Close()
 	_, _, c = tryLogin(t, srv, fmt.Sprintf(`{"participant_id":%d,"password":"alicepass"}`, alice.ID))
 	resp = doJSON(t, c, http.MethodDelete, srv.URL+"/api/testclub/password", `{"current_password":"alicepass"}`)

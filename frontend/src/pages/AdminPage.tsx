@@ -12,6 +12,7 @@ import { PHASES } from "../phases";
 import { ScheduleForm } from "../components/ScheduleForm";
 import { BookCard } from "../components/BookCard";
 import { BookEditForm } from "../components/BookEditForm";
+import { ParticipantEmailForm } from "../components/ParticipantEmailForm";
 import {
   PencilIcon,
   TrashIcon,
@@ -27,6 +28,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
   const queryClient = useQueryClient();
   const [newName, setNewName] = useState("");
   const [testEmailTo, setTestEmailTo] = useState("");
+  const [emailFormId, setEmailFormId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [budgetInput, setBudgetInput] = useState("");
   const [backlogSearch, setBacklogSearch] = useState("");
@@ -128,25 +130,6 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || "Failed to clear password");
-      }
-    },
-    onSuccess: () => {
-      setError("");
-      queryClient.invalidateQueries({ queryKey: ["admin", "participants"] });
-    },
-    onError: (err: Error) => setError(err.message),
-  });
-
-  const setEmailMutation = useMutation({
-    mutationFn: async ({ id, email }: { id: number; email: string }) => {
-      const res = await fetch(`${apiBase}/participants/${id}/email`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || t("admin.failed"));
       }
     },
     onSuccess: () => {
@@ -709,6 +692,14 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       {p.email}
                     </span>
                   )}
+                  {p.pending_email && (
+                    <span className="block text-xs font-normal text-stone-500">
+                      {p.pending_email}{" "}
+                      <span className="text-amber-600">
+                        {t("admin.notConfirmed")}
+                      </span>
+                    </span>
+                  )}
                 </div>
                 <div className="-mx-2 mt-1 flex flex-wrap items-center">
                   <button
@@ -731,17 +722,12 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                   </button>
                   {(settings?.email_enabled || p.email) && (
                     <button
-                      onClick={() => {
-                        const email = window.prompt(
-                          t("admin.emailPrompt", { name: p.name }),
-                          p.email ?? "",
-                        );
-                        if (email !== null)
-                          setEmailMutation.mutate({ id: p.id, email });
-                      }}
-                      disabled={setEmailMutation.isPending}
+                      onClick={() =>
+                        setEmailFormId(emailFormId === p.id ? null : p.id)
+                      }
+                      aria-expanded={emailFormId === p.id}
                       aria-label={t("admin.setEmailOf", { name: p.name })}
-                      className="rounded-md px-2 py-2 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                      className="rounded-md px-2 py-2 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                     >
                       {t("admin.emailButton")}
                     </button>
@@ -779,6 +765,14 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                     <TrashIcon /> {t("common.delete")}
                   </button>
                 </div>
+                {emailFormId === p.id && (
+                  <ParticipantEmailForm
+                    apiBase={apiBase}
+                    participant={p}
+                    emailEnabled={!!settings?.email_enabled}
+                    onDone={() => setEmailFormId(null)}
+                  />
+                )}
               </li>
             ))}
           </ul>

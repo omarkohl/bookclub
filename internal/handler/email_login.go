@@ -58,12 +58,17 @@ func (a *auth) publicList(list []model.Participant) []model.Participant {
 	return list
 }
 
-// adminList shows email addresses.
-func (a *auth) adminList(list []model.Participant) []model.Participant {
+// adminList shows email addresses, also those that wait for confirmation.
+func (a *auth) adminList(list []model.Participant) ([]model.Participant, error) {
+	pending, err := a.conf.Pending()
+	if err != nil {
+		return nil, err
+	}
 	for i := range list {
 		a.withCanEmail(&list[i])
+		list[i].PendingEmail = pending[list[i].ID]
 	}
-	return list
+	return list, nil
 }
 
 // parseEmail returns the normalized address, or "" if it is not a plain address.
@@ -76,8 +81,8 @@ func parseEmail(s string) string {
 	return addr
 }
 
-// sendLink sends an email with one link in lang; kind is "confirm" or
-// "login". It writes 502 and returns false on failure.
+// sendLink sends an email with one link in lang; kind is "confirm",
+// "confirm_admin" or "login". It writes 502 and returns false on failure.
 func (a *auth) sendLink(w http.ResponseWriter, r *http.Request, to, lang, kind, link string) bool {
 	subject := i18n.T(lang, kind+"_subject")
 	intro, outro := i18n.T(lang, kind+"_intro"), i18n.T(lang, kind+"_outro")
@@ -91,6 +96,38 @@ func (a *auth) sendLink(w http.ResponseWriter, r *http.Request, to, lang, kind, 
 	if err != nil {
 		log.Printf("send mail: %v", err)
 		writeError(w, http.StatusBadGateway, "the email could not be sent; try again later")
+		return false
+	}
+	return true
+}
+
+// requestConfirmation mails a link that makes addr the address of the
+// participant. The session that asks stays logged in when the link is
+// opened. It writes an error and returns false on failure.
+func (a *auth) requestConfirmation(w http.ResponseWriter, r *http.Request, pid int, addr, lang, kind, takenMsg string) bool {
+	isTaken, err := a.ps.EmailTaken(addr, pid)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to check email")
+		return false
+	}
+	if isTaken {
+		writeError(w, http.StatusConflict, takenMsg)
+		return false
+	}
+	if !a.mails.allow(pid) {
+		writeError(w, http.StatusTooManyRequests, "too many confirmation emails; try again in an hour")
+		return false
+	}
+	token, err := a.conf.Create(pid, addr, sessionToken(r))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create confirmation")
+		return false
+	}
+	if !a.sendLink(w, r, addr, lang, kind, a.baseURL+"/"+a.club+"/confirm-email/"+token) {
+		// Nobody got the link, so nothing is pending.
+		if err := a.conf.DeleteByParticipant(pid); err != nil {
+			log.Printf("delete confirmation: %v", err)
+		}
 		return false
 	}
 	return true
@@ -116,6 +153,7 @@ func (a *auth) loginWithLink(w http.ResponseWriter, r *http.Request, pid int) {
 
 func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix string) {
 	const taken = "this address cannot be used"
+	const takenAdmin = "another participant uses this address"
 	const invalidLink = "this link is not valid or has expired"
 
 	// Set or change own address: it becomes active only when confirmed.
@@ -141,30 +179,12 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 		if !a.checkCurrentPassword(w, pid, req.CurrentPassword) {
 			return
 		}
-		isTaken, err := a.ps.EmailTaken(addr, pid)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to check email")
-			return
-		}
-		if isTaken {
-			// Do not say who uses it.
-			writeError(w, http.StatusConflict, taken)
-			return
-		}
-		if !a.mails.allow(pid) {
-			writeError(w, http.StatusTooManyRequests, "too many confirmation emails; try again in an hour")
-			return
-		}
-		token, err := a.conf.Create(pid, addr, sessionToken(r))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create confirmation")
-			return
-		}
 		lang := "en"
 		if p, err := a.ps.GetByID(pid); err == nil {
 			lang = p.Language
 		}
-		if !a.sendLink(w, r, addr, lang, "confirm", a.baseURL+"/"+a.club+"/confirm-email/"+token) {
+		// Do not say who uses a taken address.
+		if !a.requestConfirmation(w, r, pid, addr, lang, "confirm", taken) {
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
@@ -231,7 +251,8 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 		writeJSON(w, http.StatusOK, map[string]string{"email": c.Email})
 	})
 
-	// Admin: set an address (confirmed at once) or clear it ("").
+	// Admin: set an address or clear it (""). A new address becomes active
+	// when the participant confirms it, or at once with skip_confirmation.
 	adminMux.HandleFunc("PUT "+adminPrefix+"participants/{id}/email", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := parseIDFromPath(r.PathValue("id"), "")
 		if !ok {
@@ -239,7 +260,8 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			return
 		}
 		var req struct {
-			Email string `json:"email"`
+			Email            string `json:"email"`
+			SkipConfirmation bool   `json:"skip_confirmation"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -261,10 +283,20 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusBadRequest, "an admin needs a login method; remove their admin rights first")
 			return
 		}
+		if addr != "" && addr != old.Email && !req.SkipConfirmation {
+			if a.mailer == nil {
+				writeError(w, http.StatusConflict, "email is not configured, so no confirmation link can be sent")
+				return
+			}
+			if a.requestConfirmation(w, r, id, addr, old.Language, "confirm_admin", takenAdmin) {
+				w.WriteHeader(http.StatusAccepted)
+			}
+			return
+		}
 		if err := a.ps.SetEmail(id, addr); err != nil {
 			switch {
 			case errors.Is(err, store.ErrEmailTaken):
-				writeError(w, http.StatusConflict, "another participant uses this address")
+				writeError(w, http.StatusConflict, takenAdmin)
 			case errors.Is(err, sql.ErrNoRows):
 				writeError(w, http.StatusNotFound, "participant not found")
 			default:

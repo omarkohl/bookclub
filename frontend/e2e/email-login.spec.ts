@@ -16,7 +16,7 @@ test.afterAll(() => {
   server.cleanup();
 });
 
-/** Creates a participant; with an address, the admin sets it (confirmed at once). */
+/** Creates a participant; with an address, the admin sets it without confirmation. */
 async function addParticipant(name: string, email?: string): Promise<number> {
   const res = await server.adminFetch(`${server.adminApiBase}/participants`, {
     method: "POST",
@@ -28,7 +28,7 @@ async function addParticipant(name: string, email?: string): Promise<number> {
     await server.adminFetch(`${server.adminApiBase}/participants/${id}/email`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, skip_confirmation: true }),
     });
   }
   return id;
@@ -153,19 +153,63 @@ test("an invalid link shows an error", async ({ page }) => {
   await expect(page.getByText("this link is not valid")).toBeVisible();
 });
 
-test("admin sets an address; only admins see it", async ({ browser, page }) => {
+test("an address that an admin sets needs confirmation", async ({
+  browser,
+  page,
+}) => {
   await addParticipant("Gina");
   const adminPage = await openAdminPage(browser, server);
-  adminPage.once("dialog", (d) => d.accept("gina@example.com"));
   await adminPage.getByRole("button", { name: "Set email of Gina" }).click();
-  await expect(adminPage.getByText("gina@example.com")).toBeVisible();
+  await adminPage.getByLabel("Email address of Gina").fill("gina@example.com");
+  await expect(adminPage.getByLabel("Send a confirmation link")).toBeChecked();
+  await adminPage.getByRole("button", { name: "Send link" }).click();
+  const gina = adminPage
+    .getByRole("listitem")
+    .filter({ hasText: "gina@example.com" });
+  await expect(gina.getByText("not confirmed yet")).toBeVisible();
+
+  const mail = await waitForMail(server, "gina@example.com");
+  await page.goto(link(mail.text, "confirm-email"));
+  await expect(
+    page.getByText("Your email address gina@example.com is confirmed."),
+  ).toBeVisible();
+
+  await adminPage.reload();
+  await expect(gina).toBeVisible();
+  await expect(gina.getByText("not confirmed yet")).toBeHidden();
+});
+
+test("an admin can skip the confirmation; only admins see the address", async ({
+  browser,
+  page,
+}) => {
+  await addParticipant("Jana");
+  const adminPage = await openAdminPage(browser, server);
+  await adminPage.getByRole("button", { name: "Set email of Jana" }).click();
+  await adminPage.getByLabel("Email address of Jana").fill("jana@example.com");
+  await adminPage.getByLabel("Send a confirmation link").uncheck();
+  await adminPage.getByRole("button", { name: "Save", exact: true }).click();
+  const jana = adminPage
+    .getByRole("listitem")
+    .filter({ hasText: "jana@example.com" });
+  await expect(jana).toBeVisible();
+  await expect(jana.getByText("not confirmed yet")).toBeHidden();
+  expect(server.mails.some((m) => m.to.includes("jana@example.com"))).toBe(
+    false,
+  );
 
   const res = await fetch(`${server.apiBase}/participants`);
-  expect(await res.text()).not.toContain("gina@example.com");
+  expect(await res.text()).not.toContain("jana@example.com");
 
   await page.goto(server.clubUrl);
-  await page.getByRole("button", { name: "Gina" }).click();
+  await page.getByRole("button", { name: "Jana" }).click();
   await expect(
     page.getByRole("button", { name: "Email me a link" }),
   ).toBeVisible();
+
+  // Remove it again.
+  adminPage.once("dialog", (d) => d.accept());
+  await adminPage.getByRole("button", { name: "Set email of Jana" }).click();
+  await adminPage.getByRole("button", { name: "Remove email" }).click();
+  await expect(adminPage.getByText("jana@example.com")).toBeHidden();
 });

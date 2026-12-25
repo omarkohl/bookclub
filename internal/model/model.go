@@ -39,6 +39,8 @@ type Participant struct {
 	IsAdmin     bool   `json:"is_admin"`
 	// Email is the confirmed address. Only its owner and admins may see it.
 	Email string `json:"email,omitempty"`
+	// PendingEmail is an address that waits for confirmation. Only admins see it.
+	PendingEmail string `json:"pending_email,omitempty"`
 	// CanEmail is not stored: it is true when the participant has an address
 	// and email is configured, so that the login form can offer a link.
 	CanEmail bool `json:"can_email"`

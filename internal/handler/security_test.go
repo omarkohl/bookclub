@@ -74,7 +74,7 @@ func TestLoginMethodChange_EndsEarlierAccess(t *testing.T) {
 			}
 		}},
 		{"admin sets an address", func(t *testing.T, e env) {
-			adminPut(t, e, "email", `{"email":"alice@example.com"}`)
+			adminPut(t, e, "email", `{"email":"alice@example.com","skip_confirmation":true}`)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

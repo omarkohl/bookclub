@@ -273,8 +273,16 @@ export const de: Messages = {
     makeAdminNamed: "{{name}} zum Admin machen",
     removeAdmin: "Admin entfernen",
     makeAdmin: "Zum Admin machen",
-    emailPrompt:
-      "E-Mail-Adresse von {{name}} (leer lassen, um sie zu entfernen und {{name}} überall abzumelden):",
+    emailOf: "E-Mail-Adresse von {{name}}",
+    sendConfirmation: "Bestätigungslink senden",
+    confirmationHint:
+      "Die Adresse wird aktiv, wenn {{name}} den Link öffnet. {{name}} muss sich dann neu anmelden.",
+    noConfirmationHint:
+      "Die Adresse ist sofort aktiv und {{name}} muss sich neu anmelden. Mach das nur, wenn du sicher bist, dass die Adresse stimmt.",
+    sendLink: "Link senden",
+    notConfirmed: "noch nicht bestätigt",
+    removeEmailConfirm:
+      "E-Mail-Adresse von {{name}} entfernen und {{name}} überall abmelden?",
     setEmailOf: "E-Mail von {{name}} festlegen",
     emailButton: "E-Mail",
     clearPasswordConfirm:

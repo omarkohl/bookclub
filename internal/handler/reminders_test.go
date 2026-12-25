@@ -74,7 +74,7 @@ func (e *reminderEnv) member(t *testing.T, name, addr string) (int, *http.Client
 			t.Fatalf("set password: %d", st)
 		}
 		url := fmt.Sprintf("%s%sparticipants/%d/email", e.srv.URL, adminBase, p.ID)
-		if st := status(t, adminC(t, e.srv), http.MethodPut, url, fmt.Sprintf(`{"email":%q}`, addr)); st != http.StatusOK {
+		if st := status(t, adminC(t, e.srv), http.MethodPut, url, fmt.Sprintf(`{"email":%q,"skip_confirmation":true}`, addr)); st != http.StatusOK {
 			t.Fatalf("set email: %d", st)
 		}
 		_, _, c = tryLogin(t, e.srv, fmt.Sprintf(`{"participant_id":%d,"password":"memberpass"}`, p.ID))

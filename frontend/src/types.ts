@@ -5,6 +5,8 @@ export interface Participant {
   is_admin?: boolean;
   /** Shown only to the participant and to admins. */
   email?: string;
+  /** An address that waits for confirmation. Shown only to admins. */
+  pending_email?: string;
   can_email?: boolean;
   language?: string;
   created_at?: string;

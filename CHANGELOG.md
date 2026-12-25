@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Confirmation link when an admin sets the email address of a member. The admin can skip it; in the API this is `skip_confirmation`
+
 ### Changed
 
 - Better layout on phones: app name and language on one line, admin lists that fit the screen, remaining credits always visible while voting

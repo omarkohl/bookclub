@@ -27,7 +27,7 @@ test("member chooses which reminder emails to get", async ({ page }) => {
   await server.adminFetch(`${server.adminApiBase}/participants/${id}/email`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: "ines@example.com" }),
+    body: JSON.stringify({ email: "ines@example.com", skip_confirmation: true }),
   });
   await page.goto(server.clubUrl);
   await page.getByRole("button", { name: "Ines" }).click();

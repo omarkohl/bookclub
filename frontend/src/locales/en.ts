@@ -261,8 +261,16 @@ export const en = {
     makeAdminNamed: "Make admin {{name}}",
     removeAdmin: "Remove admin",
     makeAdmin: "Make admin",
-    emailPrompt:
-      "Email address of {{name}} (empty to remove it and log them out everywhere):",
+    emailOf: "Email address of {{name}}",
+    sendConfirmation: "Send a confirmation link",
+    confirmationHint:
+      "The address becomes active when {{name}} opens the link. {{name}} must then log in again.",
+    noConfirmationHint:
+      "The address is active at once and {{name}} must log in again. Do this only if you are sure that the address is correct.",
+    sendLink: "Send link",
+    notConfirmed: "not confirmed yet",
+    removeEmailConfirm:
+      "Remove the email address of {{name}} and log them out everywhere?",
     setEmailOf: "Set email of {{name}}",
     emailButton: "Email",
     clearPasswordConfirm:

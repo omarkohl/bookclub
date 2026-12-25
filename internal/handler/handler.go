@@ -176,7 +176,12 @@ func New(db *sql.DB, cfg Config) http.Handler {
 			if participants == nil {
 				participants = []model.Participant{}
 			}
-			writeJSON(w, http.StatusOK, a.adminList(participants))
+			list, err := a.adminList(participants)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to list pending addresses")
+				return
+			}
+			writeJSON(w, http.StatusOK, list)
 		case http.MethodPost:
 			var req struct {
 				Name string `json:"name"`

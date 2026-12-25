@@ -110,6 +110,25 @@ func (s *EmailConfirmationStore) Create(participantID int, email, sessionToken s
 	return token, tx.Commit()
 }
 
+// Pending returns the addresses that wait for confirmation, by participant ID.
+func (s *EmailConfirmationStore) Pending() (map[int]string, error) {
+	rows, err := s.db.Query("SELECT participant_id, email FROM email_confirmations WHERE expires_at > ?", time.Now().Unix())
+	if err != nil {
+		return nil, fmt.Errorf("query pending confirmations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	pending := map[int]string{}
+	for rows.Next() {
+		var id int
+		var email string
+		if err := rows.Scan(&id, &email); err != nil {
+			return nil, fmt.Errorf("scan pending confirmation: %w", err)
+		}
+		pending[id] = email
+	}
+	return pending, rows.Err()
+}
+
 // DeleteByParticipant ends the pending address changes of a participant.
 func (s *EmailConfirmationStore) DeleteByParticipant(participantID int) error {
 	_, err := s.db.Exec("DELETE FROM email_confirmations WHERE participant_id = ?", participantID)
