@@ -76,7 +76,7 @@ Email is optional. It is on when `BOOKCLUB_SMTP_HOST` is set (SMTP only, no prov
 #### Email addresses
 
 - Optional, at most one per participant, unique across participants (trimmed, lower-case).
-- A participant sets their own address in the Account panel (`PUT /email`). It becomes active only after they open the confirmation link (`/{club}/confirm-email/{token}`, 24 h); the old address stays active until then. A participant with a password must send it (`current_password`) to change or remove the address, because an address is a login method. The browser that asked stays logged in. An address in use by someone else is refused with a generic error that does not name the owner.
+- A participant sets their own address in the Account panel (`PUT /email`). It becomes active only after they open the confirmation link (`/{club}/confirm-email/{token}`, 24 h); the old address stays active until then. A participant with a password must send it (`current_password`) to change or remove the address, because an address is a login method. The browser that asked stays logged in. Limit: 5 confirmation emails per participant per hour (in memory). An address in use by someone else is refused with a generic error that does not name the owner.
 - An admin sets an address directly, without confirmation (`PUT /admin/participants/{id}/email`). A new or empty address ends all sessions of the participant (account recovery).
 - Privacy: addresses go only to their owner (`/me`) and to admins. The public participant list carries only `can_email` (address set and email on).
 - A participant with an address can never log in by name only (`email_login_required`). An address counts as a login method.

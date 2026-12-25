@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/omar/bookclub/internal/handler"
 	"github.com/omar/bookclub/internal/mail"
@@ -169,5 +171,35 @@ func TestEmail_ChangeNeedsCurrentPassword(t *testing.T) {
 	}
 	if st := reqStatus(t, c, http.MethodDelete, url, `{"current_password":"alicepass"}`); st != http.StatusNoContent {
 		t.Errorf("DELETE with password: expected 204, got %d", st)
+	}
+}
+
+func TestEmail_ConfirmationMailsAreLimited(t *testing.T) {
+	rec := &mail.Recorder{}
+	var offset atomic.Int64
+	srv := setupTestServerWith(t, func(c *handler.Config) {
+		c.Mailer = rec
+		c.Now = func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
+	})
+	alice := loginAs(t, srv, createParticipant(t, srv, "Alice").ID)
+	bob := loginAs(t, srv, createParticipant(t, srv, "Bob").ID)
+	send := func(c *http.Client, i int) int {
+		return reqStatus(t, c, http.MethodPut, srv.URL+"/api/testclub/email", fmt.Sprintf(`{"email":"victim%d@example.com"}`, i))
+	}
+	for i := range 5 {
+		if st := send(alice, i); st != http.StatusAccepted {
+			t.Fatalf("mail %d: expected 202, got %d", i, st)
+		}
+	}
+	n := len(rec.Sent())
+	if st := send(alice, 5); st != http.StatusTooManyRequests || len(rec.Sent()) != n {
+		t.Errorf("expected 429 and no mail, got %d", st)
+	}
+	if st := send(bob, 6); st != http.StatusAccepted {
+		t.Errorf("the limit is per member: expected 202, got %d", st)
+	}
+	offset.Store(int64(time.Hour + time.Minute))
+	if st := send(alice, 7); st != http.StatusAccepted {
+		t.Errorf("after an hour: expected 202, got %d", st)
 	}
 }

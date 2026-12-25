@@ -116,6 +116,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		sess:  sess,
 		setup: store.NewSetupTokenStore(db),
 		lim:   newLimiter(),
+		mails: newRateLimiter(maxConfirmationMails, confirmationMailWindow, cfg.Now),
 		cost:  cfg.BcryptCost,
 
 		conf:    store.NewEmailConfirmationStore(db),

@@ -20,6 +20,7 @@ type auth struct {
 	sess  *store.SessionStore
 	setup *store.SetupTokenStore
 	lim   *limiter
+	mails *rateLimiter // confirmation emails
 	cost  int
 	// Email: mailer is nil when email is off.
 	conf    *store.EmailConfirmationStore

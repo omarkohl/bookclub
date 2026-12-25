@@ -151,6 +151,10 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusConflict, taken)
 			return
 		}
+		if !a.mails.allow(pid) {
+			writeError(w, http.StatusTooManyRequests, "too many confirmation emails; try again in an hour")
+			return
+		}
 		token, err := a.conf.Create(pid, addr, sessionToken(r))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to create confirmation")
