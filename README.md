@@ -40,6 +40,12 @@ The app is now running at `http://localhost:8080`. The database is persisted in 
 - **Member UI:** `http://localhost:8080/{BOOKCLUB_CLUB_SECRET}/`
 - **Admin UI:** `http://localhost:8080/{BOOKCLUB_CLUB_SECRET}/admin/` (admins only)
 
+#### User and group
+
+The app does not run as root. Set `PUID` and `PGID` in `.env` to choose the user and group ID that own the files in `/data` (default `10001`). This is useful if you mount a host directory: use the output of `id -u` and `id -g`. The container changes the owner of `/data` at the start, also for volumes of older versions.
+
+If you use your own compose file with `cap_drop: ALL`, add the capabilities `CHOWN`, `DAC_OVERRIDE`, `SETGID` and `SETUID`. With `user:` the container never has root rights, but then you must set the owner of `/data` yourself.
+
 ### First admin
 
 On first start the server logs a one-time link to create the first admin:

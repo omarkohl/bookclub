@@ -14,9 +14,24 @@ services:
       BOOKCLUB_SMTP_TLS: ${BOOKCLUB_SMTP_TLS:-starttls}
       BOOKCLUB_DB_PATH: /data/bookclub.db
       TZ: ${TZ:-UTC}
+      PUID: ${PUID:-10001}
+      PGID: ${PGID:-10001}
     volumes:
       - bookclub-data:/data
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    # Only to set the owner of /data and to change to PUID:PGID at the start.
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
 
 volumes:
   bookclub-data:

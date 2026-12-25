@@ -20,7 +20,9 @@ RUN CGO_ENABLED=0 go build -ldflags="-X 'main.Version=${VERSION}' -X 'main.Build
 
 # Stage 3: Runtime
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates
-COPY --from=backend /app/bookclub /usr/local/bin/bookclub
+RUN apk add --no-cache ca-certificates su-exec && mkdir /data
+COPY --from=backend /app/bookclub /usr/local/lib/bookclub/bookclub
+# Starts as root only to set the owner of /data, then drops to PUID:PGID.
+COPY docker-entrypoint.sh /usr/local/bin/bookclub
 EXPOSE 8080
 ENTRYPOINT ["bookclub"]
