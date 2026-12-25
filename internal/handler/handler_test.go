@@ -580,6 +580,18 @@ func TestUserBooks_DeleteOwnNomination(t *testing.T) {
 	}
 }
 
+func TestUserBooks_CannotDeleteNominationOfOthers(t *testing.T) {
+	srv := setupTestServer(t)
+	clients, books := nominateAll(t, srv, 2)
+	url := fmt.Sprintf("%s/api/testclub/books/%d", srv.URL, books[0])
+	if st := status(t, clients[1], http.MethodDelete, url, ""); st != http.StatusForbidden {
+		t.Errorf("expected 403, got %d", st)
+	}
+	if st := status(t, clients[0], http.MethodGet, url, ""); st != http.StatusOK {
+		t.Errorf("the nomination must still exist, got %d", st)
+	}
+}
+
 func TestUserBooks_NominationBlockedWhenRevealed(t *testing.T) {
 	srv := setupTestServer(t)
 	defer srv.Close()

@@ -532,6 +532,10 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				return
 			}
 			if book.Status == "nominated" {
+				if book.NominatedBy == nil || *book.NominatedBy != pid {
+					writeError(w, http.StatusForbidden, "only the nominator can delete their nomination")
+					return
+				}
 				if _, ok := requirePhase(w, ss, nominationsClosed, model.PhaseNominating); !ok {
 					return
 				}
