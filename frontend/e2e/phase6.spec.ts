@@ -80,6 +80,7 @@ test.describe("Phase 6: Admin Participant & Book Management", () => {
     await expect(
       adminPage.getByRole("button", { name: "Delete Alice" }),
     ).toBeVisible();
+    adminPage.once("dialog", (d) => d.accept());
     await adminPage.getByRole("button", { name: "Delete Alice" }).click();
 
     // Alice should disappear from participant list

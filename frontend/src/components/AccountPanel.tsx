@@ -29,10 +29,12 @@ export function AccountPanel({
   apiBase,
   me,
   emailEnabled,
+  onLogoutEverywhere,
 }: {
   apiBase: string;
   me: Participant;
   emailEnabled: boolean;
+  onLogoutEverywhere: () => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -118,7 +120,7 @@ export function AccountPanel({
           aria-label={t("account.newPassword")}
           className={inputClass}
         />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="submit"
             disabled={busy || next.length < 8}
@@ -153,6 +155,19 @@ export function AccountPanel({
       {(emailEnabled || me.email) && (
         <EmailSection apiBase={apiBase} me={me} emailEnabled={emailEnabled} />
       )}
+      <div className="mt-6 border-t border-stone-200 pt-4">
+        <h3 className="text-sm font-semibold">{t("account.devices")}</h3>
+        <p className="mt-1 text-sm text-stone-500">
+          {t("account.devicesHint")}
+        </p>
+        <button
+          type="button"
+          onClick={onLogoutEverywhere}
+          className="mt-3 rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+        >
+          {t("account.logoutEverywhere")}
+        </button>
+      </div>
     </section>
   );
 }
@@ -252,7 +267,7 @@ function EmailSection({
               className={inputClass}
             />
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="submit"
               disabled={busy || !email.trim() || needsPassword}

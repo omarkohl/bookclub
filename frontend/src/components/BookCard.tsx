@@ -101,7 +101,7 @@ export function BookCard({
           )
         )}
       </div>
-      {actions && <div className="mt-3 flex flex-wrap gap-1">{actions}</div>}
+      {actions && <div className="-mx-2 mt-2 flex flex-wrap">{actions}</div>}
     </div>
   );
 }

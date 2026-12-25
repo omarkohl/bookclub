@@ -433,18 +433,13 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     setExpandedBookId(expandedBookId === bookId ? null : bookId);
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("app.adminTitle")}
-        </h1>
-        <a
-          href="../"
-          className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200"
-        >
-          {t("admin.backToClub")}
-        </a>
-      </div>
+    <div className="mx-auto max-w-2xl px-4 pb-8 pt-2">
+      <a
+        href="../"
+        className="-ml-2.5 inline-block rounded-md px-2.5 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+      >
+        ← {t("admin.backToClub")}
+      </a>
 
       {settings && (
         <section className="mt-8">
@@ -561,10 +556,12 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
               return (
                 <li
                   key={s.id}
-                  className="flex items-center justify-between px-4 py-3"
+                  className="flex items-center justify-between gap-3 px-4 py-3"
                 >
-                  <span className="text-sm font-medium">{s.name}</span>
-                  <div className="flex items-center gap-3 text-xs">
+                  <span className="min-w-0 text-sm font-medium wrap-anywhere">
+                    {s.name}
+                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-x-3 gap-y-0.5 text-xs sm:flex-row sm:items-center">
                     <span
                       className={
                         creditsRemaining
@@ -580,8 +577,8 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                     <span
                       className={
                         missingNomination
-                          ? "w-24 text-right font-medium text-amber-600"
-                          : "w-24 text-right text-stone-500"
+                          ? "text-right font-medium text-amber-600 sm:w-32"
+                          : "text-right text-stone-500 sm:w-32"
                       }
                     >
                       {missingNomination
@@ -633,7 +630,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                 onChange={(e) => setTestEmailTo(e.target.value)}
                 placeholder="you@example.com"
                 aria-label={t("admin.testAddress")}
-                className="flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
               />
               <button
                 type="submit"
@@ -672,7 +669,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
             placeholder={t("admin.participantName")}
             maxLength={100}
             aria-label={t("admin.participantName")}
-            className="flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            className="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm placeholder:text-stone-400 focus:border-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           />
           <button
             type="submit"
@@ -699,11 +696,8 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
         ) : (
           <ul className="mt-4 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
             {participants.map((p) => (
-              <li
-                key={p.id}
-                className="flex items-center justify-between px-4 py-3"
-              >
-                <span className="text-sm font-medium">
+              <li key={p.id} className="px-4 py-3">
+                <div className="text-sm font-medium wrap-anywhere">
                   {p.name}
                   {p.is_admin && (
                     <span className="ml-2 rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-600">
@@ -715,8 +709,8 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       {p.email}
                     </span>
                   )}
-                </span>
-                <span className="flex items-center gap-1">
+                </div>
+                <div className="-mx-2 mt-1 flex flex-wrap items-center">
                   <button
                     onClick={() =>
                       setAdminMutation.mutate({
@@ -731,7 +725,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                         : "admin.makeAdminNamed",
                       { name: p.name },
                     )}
-                    className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                    className="rounded-md px-2 py-2 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                   >
                     {p.is_admin ? t("admin.removeAdmin") : t("admin.makeAdmin")}
                   </button>
@@ -747,7 +741,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       }}
                       disabled={setEmailMutation.isPending}
                       aria-label={t("admin.setEmailOf", { name: p.name })}
-                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                      className="rounded-md px-2 py-2 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                     >
                       {t("admin.emailButton")}
                     </button>
@@ -764,20 +758,27 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                       }}
                       disabled={clearPasswordMutation.isPending}
                       aria-label={t("admin.clearPasswordOf", { name: p.name })}
-                      className="rounded-md px-2.5 py-1 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                      className="rounded-md px-2 py-2 text-sm text-stone-500 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                     >
                       {t("admin.clearPassword")}
                     </button>
                   )}
                   <button
-                    onClick={() => deleteMutation.mutate(p.id)}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          t("admin.deleteConfirm", { name: p.name }),
+                        )
+                      )
+                        deleteMutation.mutate(p.id);
+                    }}
                     disabled={deleteMutation.isPending}
                     aria-label={t("admin.deleteNamed", { name: p.name })}
-                    className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-2 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                   >
                     <TrashIcon /> {t("common.delete")}
                   </button>
-                </span>
+                </div>
               </li>
             ))}
           </ul>
@@ -828,7 +829,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           aria-label={t("book.editNamed", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                         >
                           <PencilIcon /> {t("common.edit")}
                         </button>
@@ -838,7 +839,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           aria-label={t("book.moveNamedToBacklog", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                         >
                           <ArchiveIcon /> {t("common.moveToBacklog")}
                         </button>
@@ -848,7 +849,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           aria-label={t("book.deleteNamed", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                         >
                           <TrashIcon /> {t("common.delete")}
                         </button>
@@ -965,7 +966,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                     <p className="text-sm font-medium">{book.title}</p>
                     <p className="text-xs text-stone-500">{book.authors}</p>
                   </div>
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <select
                       value={nominateUserId ?? ""}
                       onChange={(e) =>
@@ -1025,7 +1026,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           aria-label={t("book.editNamed", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                         >
                           <PencilIcon /> {t("common.edit")}
                         </button>
@@ -1034,7 +1035,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           aria-label={t("book.nominateNamed", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                         >
                           <StarIcon /> {t("common.nominate")}
                         </button>
@@ -1044,7 +1045,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                           aria-label={t("book.deleteNamed", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                         >
                           <TrashIcon /> {t("common.delete")}
                         </button>

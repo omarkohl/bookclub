@@ -83,8 +83,6 @@ export const de: Messages = {
     admin: "Admin",
     account: "Konto",
     logout: "Abmelden",
-    logoutEverywhere: "Überall abmelden",
-    logoutEverywhereTitle: "Beende deine Sitzungen auf allen Geräten",
   },
   phase: {
     nominating: "Nominieren",
@@ -179,6 +177,9 @@ export const de: Messages = {
       "Wir haben einen Link an {{email}} gesendet. Öffne ihn, um die Adresse zu bestätigen.",
     emailRemoved: "E-Mail-Adresse entfernt.",
     emails: "E-Mails",
+    devices: "Geräte",
+    devicesHint: "Beende deine Sitzungen auf allen Geräten, auch auf diesem.",
+    logoutEverywhere: "Überall abmelden",
   },
   notifications: {
     nominating_started: "Nominierungen offen (eine neue Runde beginnt)",
@@ -281,6 +282,7 @@ export const de: Messages = {
     clearPasswordOf: "Passwort von {{name}} löschen",
     clearPassword: "Passwort löschen",
     deleteNamed: "{{name}} löschen",
+    deleteConfirm: "{{name}} und die zugehörigen Stimmen löschen?",
     nominatedBooks: "Nominierte Bücher",
     noNominations: "Noch keine Nominierungen.",
     backlog: "Backlog",

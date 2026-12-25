@@ -46,7 +46,11 @@ test.describe("Phase 1: Participants & Identity Selection", () => {
     // Admin, Alice, Bob
     await expect(items).toHaveCount(3);
 
-    // Delete Alice
+    // Delete Alice (after a confirmation)
+    adminPage.once("dialog", (d) => d.dismiss());
+    await adminPage.getByRole("button", { name: "Delete Alice" }).click();
+    await expect(items).toHaveCount(3);
+    adminPage.once("dialog", (d) => d.accept());
     await adminPage.getByRole("button", { name: "Delete Alice" }).click();
     await expect(items).toHaveCount(2);
     await expect(participants.getByText("Alice")).not.toBeVisible();

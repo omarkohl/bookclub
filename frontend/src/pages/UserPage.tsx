@@ -168,7 +168,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
 
   if (isLoading || meLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="py-12 text-center">
         <p className="text-stone-500">{t("common.loading")}</p>
       </div>
     );
@@ -177,23 +177,15 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   if (participants.length === 0) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("common.appName")}
-        </h1>
-        <p className="mt-4 text-stone-500">{t("login.noParticipants")}</p>
+        <p className="text-stone-500">{t("login.noParticipants")}</p>
       </div>
     );
   }
 
   if (!selectedParticipant) {
     return (
-      <div className="mx-auto max-w-sm px-4 py-12">
-        <h1 className="text-center text-2xl font-bold tracking-tight">
-          {t("common.appName")}
-        </h1>
-        <h2 className="mt-6 text-center text-stone-500">
-          {t("login.whoAreYou")}
-        </h2>
+      <div className="mx-auto max-w-sm px-4 py-8">
+        <h2 className="text-center text-stone-500">{t("login.whoAreYou")}</h2>
         <ul className="mt-4 space-y-2">
           {participants.map((p) => (
             <li key={p.id}>
@@ -288,19 +280,16 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   const canNominate = phase === "nominating";
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("common.appName")}
-        </h1>
-        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-          <span className="text-sm text-stone-500">
-            {selectedParticipant.name}
-          </span>
+    <div className="mx-auto max-w-2xl px-4 pb-8 pt-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-sm text-stone-500">
+          {selectedParticipant.name}
+        </span>
+        <nav className="-mr-2.5 flex shrink-0 items-center">
           {selectedParticipant.is_admin && (
             <a
               href="admin/"
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+              className="rounded-md px-2.5 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
             >
               {t("header.admin")}
             </a>
@@ -308,24 +297,17 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           <button
             onClick={() => setShowAccount((v) => !v)}
             aria-expanded={showAccount}
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            className="rounded-md px-2.5 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
             {t("header.account")}
           </button>
           <button
             onClick={() => logout(false)}
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+            className="rounded-md px-2.5 py-2 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
           >
             {t("header.logout")}
           </button>
-          <button
-            onClick={() => logout(true)}
-            title={t("header.logoutEverywhereTitle")}
-            className="rounded-md px-3 py-1.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-200 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
-          >
-            {t("header.logoutEverywhere")}
-          </button>
-        </div>
+        </nav>
       </div>
 
       {showAccount && (
@@ -333,6 +315,7 @@ export function UserPage({ apiBase }: { apiBase: string }) {
           apiBase={apiBase}
           me={selectedParticipant}
           emailEnabled={!!settings?.email_enabled}
+          onLogoutEverywhere={() => logout(true)}
         />
       )}
 
@@ -553,7 +536,7 @@ function NominationSection({
                     <button
                       onClick={() => setEditing(true)}
                       aria-label={t("nomination.edit")}
-                      className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                     >
                       <PencilIcon /> {t("common.edit")}
                     </button>
@@ -563,7 +546,7 @@ function NominationSection({
                       }
                       disabled={moveToBacklogMutation.isPending}
                       aria-label={t("nomination.moveToBacklog")}
-                      className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                     >
                       <ArchiveIcon /> {t("common.moveToBacklog")}
                     </button>
@@ -571,7 +554,7 @@ function NominationSection({
                       onClick={() => handleDelete(myNomination.id)}
                       disabled={deleteMutation.isPending}
                       aria-label={t("nomination.delete")}
-                      className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                     >
                       <TrashIcon /> {t("common.delete")}
                     </button>
@@ -937,7 +920,7 @@ function BacklogSection({
                       <button
                         onClick={() => setEditingId(book.id)}
                         aria-label={t("book.editNamed", { title: book.title })}
-                        className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
                       >
                         <PencilIcon /> {t("common.edit")}
                       </button>
@@ -948,7 +931,7 @@ function BacklogSection({
                           aria-label={t("book.nominateNamed", {
                             title: book.title,
                           })}
-                          className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm font-medium text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
                         >
                           <StarIcon /> {t("common.nominate")}
                         </button>
@@ -959,7 +942,7 @@ function BacklogSection({
                         aria-label={t("book.deleteNamed", {
                           title: book.title,
                         })}
-                        className="inline-flex items-center gap-1 rounded-md px-3 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
                       >
                         <TrashIcon /> {t("common.delete")}
                       </button>
@@ -1137,7 +1120,10 @@ function VotingSection({
 
   return (
     <section className="mt-8">
-      <div className="flex items-center justify-between">
+      {/* The remaining credits stay visible while you scroll the books. */}
+      <div
+        className={`flex items-center justify-between ${isRevealed ? "" : "sticky top-0 z-10 -mx-4 bg-stone-50 px-4 py-2"}`}
+      >
         <h2 className="text-lg font-semibold">
           {isRevealed ? t("voting.results") : t("voting.vote")}{" "}
           <Help topic="voting" />
@@ -1207,7 +1193,7 @@ function VotingSection({
                 }
                 actions={
                   isRevealed ? (
-                    <div className="text-right">
+                    <div className="mx-2 text-right">
                       <span className="text-lg font-semibold">
                         {score?.toFixed(2) ?? "0.00"}
                       </span>
@@ -1216,13 +1202,14 @@ function VotingSection({
                       </span>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2">
+                    <div className="mx-2 flex items-center gap-2">
                       <label className="sr-only" htmlFor={`credits-${book.id}`}>
                         {t("voting.creditsFor", { title: book.title })}
                       </label>
                       <input
                         id={`credits-${book.id}`}
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         max={settings.credit_budget}
                         value={currentCredits || ""}

@@ -47,9 +47,6 @@ export function SetupPage({
   if (!info) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("common.appName")}
-        </h1>
         <p className="mt-4 text-stone-500">{t("setup.invalid")}</p>
       </div>
     );
@@ -83,9 +80,6 @@ export function SetupPage({
 
   return (
     <div className="mx-auto max-w-sm px-4 py-12">
-      <h1 className="text-center text-2xl font-bold tracking-tight">
-        {t("common.appName")}
-      </h1>
       <form onSubmit={submit} className="mt-6 space-y-3">
         {info.kind === "bootstrap" ? (
           <>

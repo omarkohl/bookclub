@@ -79,8 +79,6 @@ export const en = {
     admin: "Admin",
     account: "Account",
     logout: "Logout",
-    logoutEverywhere: "Log out everywhere",
-    logoutEverywhereTitle: "End your sessions on all devices",
   },
   phase: {
     nominating: "Nominating",
@@ -169,6 +167,9 @@ export const en = {
     linkSent: "We sent a link to {{email}}. Open it to confirm the address.",
     emailRemoved: "Email address removed.",
     emails: "Emails",
+    devices: "Devices",
+    devicesHint: "End your sessions on all devices, also on this one.",
+    logoutEverywhere: "Log out everywhere",
   },
   notifications: {
     nominating_started: "Nominations open (a new round starts)",
@@ -269,6 +270,7 @@ export const en = {
     clearPasswordOf: "Clear password of {{name}}",
     clearPassword: "Clear password",
     deleteNamed: "Delete {{name}}",
+    deleteConfirm: "Delete {{name}} and their votes?",
     nominatedBooks: "Nominated Books",
     noNominations: "No nominations yet.",
     backlog: "Backlog",

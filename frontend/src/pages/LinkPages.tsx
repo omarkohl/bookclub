@@ -7,13 +7,9 @@ const buttonClass =
   "rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50";
 
 function Frame({ children }: { children: React.ReactNode }) {
-  const { t } = useTranslation();
   return (
     <div className="mx-auto max-w-sm px-4 py-12 text-center">
-      <h1 className="text-2xl font-bold tracking-tight">
-        {t("common.appName")}
-      </h1>
-      <div className="mt-6 space-y-4">{children}</div>
+      <div className="space-y-4">{children}</div>
     </div>
   );
 }

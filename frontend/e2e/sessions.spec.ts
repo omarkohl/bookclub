@@ -41,7 +41,10 @@ test.describe("Sessions", () => {
       await expect(p.getByRole("button", { name: "Logout" })).toBeVisible();
     }
 
-    await a.getByRole("button", { name: "Log out everywhere" }).click();
+    const everywhere = a.getByRole("button", { name: "Log out everywhere" });
+    await expect(everywhere).toBeHidden();
+    await a.getByRole("button", { name: "Account" }).click();
+    await everywhere.click();
     await expect(a.getByText("Who are you?")).toBeVisible();
 
     await b.reload();

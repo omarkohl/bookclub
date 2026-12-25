@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { TopBar } from "./components/TopBar";
 import { getApiBase, getAdminApiBase, getPathSegments } from "./api";
 import { AdminPage } from "./pages/AdminPage";
 import { SetupPage } from "./pages/SetupPage";
@@ -34,10 +34,7 @@ function AdminGate() {
   if (!me?.is_admin) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("app.adminTitle")}
-        </h1>
-        <p className="mt-4 text-stone-500">
+        <p className=" text-stone-500">
           {me ? t("app.notAdmin", { name: me.name }) : t("app.notLoggedIn")}{" "}
           <a href="../" className="underline">
             {t("app.logInAsAdmin")}
@@ -84,9 +81,11 @@ function Footer() {
 }
 
 function App() {
+  const { t } = useTranslation();
+  const isAdmin = !!clubSecret && !token && view === "admin";
   return (
     <>
-      <LanguageSwitcher />
+      <TopBar title={t(isAdmin ? "app.adminTitle" : "common.appName")} />
       <Main />
       <Footer />
     </>
@@ -98,10 +97,7 @@ function Main() {
   if (!clubSecret) {
     return (
       <div className="mx-auto max-w-md px-4 py-12 text-center">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {t("common.appName")}
-        </h1>
-        <p className="mt-4 text-stone-500">{t("app.incompleteUrl")}</p>
+        <p className=" text-stone-500">{t("app.incompleteUrl")}</p>
       </div>
     );
   }
