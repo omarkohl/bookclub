@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"math/big"
 	"net/http"
@@ -124,7 +125,8 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			return
 		}
 		var req struct {
-			Email string `json:"email"`
+			Email           string `json:"email"`
+			CurrentPassword string `json:"current_password"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -133,6 +135,10 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 		addr := parseEmail(req.Email)
 		if addr == "" {
 			writeError(w, http.StatusBadRequest, "invalid email address")
+			return
+		}
+		// An address is a login method: a session alone must not add one.
+		if !a.checkCurrentPassword(w, pid, req.CurrentPassword) {
 			return
 		}
 		isTaken, err := a.ps.EmailTaken(addr, pid)
@@ -161,6 +167,17 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 	}))
 
 	mux.HandleFunc("DELETE "+apiPrefix+"email", requireUser(a.sess, func(w http.ResponseWriter, r *http.Request, pid int) {
+		var req struct {
+			CurrentPassword string `json:"current_password"`
+		}
+		// The body is optional: members without a password send none.
+		if err := decodeJSON(r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, http.StatusBadRequest, "invalid JSON")
+			return
+		}
+		if !a.checkCurrentPassword(w, pid, req.CurrentPassword) {
+			return
+		}
 		p, err := a.ps.GetByID(pid)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to get participant")

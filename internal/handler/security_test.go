@@ -143,3 +143,31 @@ func TestPromoteAdmin_NeedsNewLogin(t *testing.T) {
 		t.Errorf("no role change: expected 200, got %d", st)
 	}
 }
+
+// An address is a login method, so changing it needs the password, as
+// changing the password does.
+func TestEmail_ChangeNeedsCurrentPassword(t *testing.T) {
+	srv, rec := setupMailServer(t)
+	c := loginAs(t, srv, createParticipant(t, srv, "Alice").ID)
+	setPassword(t, srv, c, `{"new_password":"alicepass"}`)
+	url := srv.URL + "/api/testclub/email"
+	n := len(rec.Sent())
+	for _, body := range []string{`{"email":"a@example.com"}`, `{"email":"a@example.com","current_password":"wrongpass"}`} {
+		if st := reqStatus(t, c, http.MethodPut, url, body); st != http.StatusForbidden {
+			t.Errorf("PUT %s: expected 403, got %d", body, st)
+		}
+	}
+	if len(rec.Sent()) != n {
+		t.Error("no mail may be sent without the password")
+	}
+	token := askConfirmation(t, srv, rec, c, `{"email":"a@example.com","current_password":"alicepass"}`)
+	if st := reqStatus(t, newClient(t), http.MethodPost, srv.URL+"/api/testclub/confirm-email/"+token, ""); st != http.StatusOK {
+		t.Fatalf("confirm: got %d", st)
+	}
+	if st := reqStatus(t, c, http.MethodDelete, url, ""); st != http.StatusForbidden {
+		t.Errorf("DELETE without password: expected 403, got %d", st)
+	}
+	if st := reqStatus(t, c, http.MethodDelete, url, `{"current_password":"alicepass"}`); st != http.StatusNoContent {
+		t.Errorf("DELETE with password: expected 204, got %d", st)
+	}
+}

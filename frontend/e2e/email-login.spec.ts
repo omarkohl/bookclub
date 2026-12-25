@@ -66,6 +66,31 @@ test("user adds an email address and confirms it", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("a member with a password needs it to change the address", async ({
+  page,
+}) => {
+  await addParticipant("Hana");
+  await page.goto(server.clubUrl);
+  await page.getByRole("button", { name: "Hana" }).click();
+  await page.getByRole("button", { name: "Account" }).click();
+  await page.getByLabel("New password").fill("hanasecret");
+  await page.getByRole("button", { name: "Set password" }).click();
+  await expect(page.getByText("Password set.")).toBeVisible();
+
+  const current = page.getByLabel("Current password for the email change");
+  const add = page.getByRole("button", { name: "Add email" });
+  await page.getByLabel("Email address").fill("hana@example.com");
+  await expect(add).toBeDisabled();
+  await current.fill("wrongpass");
+  await add.click();
+  await expect(page.getByText("Current password is wrong.")).toBeVisible();
+  await current.fill("hanasecret");
+  await add.click();
+  await expect(
+    page.getByText("We sent a link to hana@example.com"),
+  ).toBeVisible();
+});
+
 test("magic link opened in the same browser logs it in", async ({ page }) => {
   await addParticipant("Dora", "dora@example.com");
   await page.goto(server.clubUrl);

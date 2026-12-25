@@ -146,6 +146,7 @@ export const en = {
     hasPassword: "Your account has a password.",
     setPasswordHint: "Set a password so that nobody else can log in as you.",
     currentPassword: "Current password",
+    currentPasswordForEmail: "Current password for the email change",
     newPasswordHint: "New password (at least 8 characters)",
     newPassword: "New password",
     changePassword: "Change password",

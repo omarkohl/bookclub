@@ -154,6 +154,7 @@ export const de: Messages = {
     setPasswordHint:
       "Lege ein Passwort fest, damit sich niemand sonst als du anmelden kann.",
     currentPassword: "Aktuelles Passwort",
+    currentPasswordForEmail: "Aktuelles Passwort für die E-Mail-Änderung",
     newPasswordHint: "Neues Passwort (mindestens 8 Zeichen)",
     newPassword: "Neues Passwort",
     changePassword: "Passwort ändern",

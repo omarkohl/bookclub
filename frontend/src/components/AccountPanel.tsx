@@ -170,6 +170,7 @@ function EmailSection({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
+  const [current, setCurrent] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -182,7 +183,7 @@ function EmailSection({
     const res = await apiFetch(`${apiBase}/email`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, current_password: current }),
     });
     setBusy(false);
     if (!res.ok) {
@@ -191,21 +192,30 @@ function EmailSection({
     }
     setMessage(t("account.linkSent", { email: email.trim() }));
     setEmail("");
+    setCurrent("");
   };
 
   const remove = async () => {
     setBusy(true);
     setMessage("");
     setError("");
-    const res = await apiFetch(`${apiBase}/email`, { method: "DELETE" });
+    const res = await apiFetch(`${apiBase}/email`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current_password: current }),
+    });
     setBusy(false);
     if (!res.ok) {
       setError(await errorText(res, t));
       return;
     }
+    setCurrent("");
     setMessage(t("account.emailRemoved"));
     queryClient.invalidateQueries({ queryKey: ["me"] });
   };
+
+  // The server asks for the password: an address is a login method.
+  const needsPassword = me.has_password && !current;
 
   return (
     <div className="mt-6 border-t border-stone-200 pt-4">
@@ -231,10 +241,21 @@ function EmailSection({
             aria-label={t("account.emailAddress")}
             className={inputClass}
           />
+          {me.has_password && (
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+              placeholder={t("account.currentPassword")}
+              aria-label={t("account.currentPasswordForEmail")}
+              className={inputClass}
+            />
+          )}
           <div className="flex gap-2">
             <button
               type="submit"
-              disabled={busy || !email.trim()}
+              disabled={busy || !email.trim() || needsPassword}
               className={buttonClass}
             >
               {me.email ? t("account.changeEmail") : t("account.addEmail")}
@@ -243,7 +264,7 @@ function EmailSection({
               <button
                 type="button"
                 onClick={remove}
-                disabled={busy}
+                disabled={busy || needsPassword}
                 className="rounded-lg px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
               >
                 {t("account.removeEmail")}
