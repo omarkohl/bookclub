@@ -3,10 +3,33 @@ package store_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/omar/bookclub/internal/store"
 )
+
+// The database holds password hashes and email addresses.
+func TestNew_DatabaseIsPrivateToTheUser(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix file modes")
+	}
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	db, err := store.New(dbPath)
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	defer db.Close()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		fi, err := os.Stat(dbPath + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := fi.Mode().Perm(); m != 0o600 {
+			t.Errorf("%s: mode %o, want 600", fi.Name(), m)
+		}
+	}
+}
 
 func TestNew_CreatesDatabase(t *testing.T) {
 	dir := t.TempDir()

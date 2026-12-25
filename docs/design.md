@@ -121,6 +121,8 @@ If email is turned off, participants who have only an address cannot log in; the
 - Request bodies are limited to 1 MiB. The server has read and write timeouts.
 - Book links must be `http://` or `https://`.
 
+A new database file is readable only by its owner (mode 0600).
+
 ### Documented Limitations
 
 - URLs appear in browser history, server logs, referrer headers, and shared screenshots.

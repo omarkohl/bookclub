@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,12 @@ import (
 
 // New opens a SQLite database and runs all pending migrations.
 func New(dbPath string) (*sql.DB, error) {
+	// SQLite would create a file that every local user can read. The WAL and
+	// SHM files get the same mode. sql.Open reports any error better.
+	if f, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+		_ = f.Close()
+	}
+
 	// Embed PRAGMAs in the DSN so the driver applies them to every new connection.
 	// db.Exec() only sets pragmas on one connection; with a pool, other connections
 	// would miss them — e.g. foreign_keys=OFF silently breaks ON DELETE CASCADE.
