@@ -14,6 +14,9 @@ test.afterAll(() => {
 test.describe("Phase 1: Participants & Identity Selection", () => {
   test("admin adds and removes participants", async ({ page }) => {
     await page.goto(server.adminUrl);
+    const participants = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Participants" }),
+    });
 
     // Should see admin page
     await expect(
@@ -24,31 +27,34 @@ test.describe("Phase 1: Participants & Identity Selection", () => {
     // Add Alice
     await page.getByLabel("Participant name").fill("Alice");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("Alice")).toBeVisible();
+    await expect(participants.getByText("Alice")).toBeVisible();
 
     // Add Bob
     await page.getByLabel("Participant name").fill("Bob");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("Bob")).toBeVisible();
+    await expect(participants.getByText("Bob")).toBeVisible();
 
     // Should show both participants
-    const items = page.getByRole("listitem");
+    const items = participants.getByRole("listitem");
     await expect(items).toHaveCount(2);
 
     // Delete Alice
     await page.getByRole("button", { name: "Delete Alice" }).click();
     await expect(items).toHaveCount(1);
-    await expect(page.getByText("Alice")).not.toBeVisible();
-    await expect(page.getByText("Bob")).toBeVisible();
+    await expect(participants.getByText("Alice")).not.toBeVisible();
+    await expect(participants.getByText("Bob")).toBeVisible();
   });
 
   test("admin cannot add duplicate participant", async ({ page }) => {
     await page.goto(server.adminUrl);
+    const participants = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Participants" }),
+    });
 
     // Bob already exists from previous test — add Charlie, then duplicate
     await page.getByLabel("Participant name").fill("Charlie");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("Charlie")).toBeVisible();
+    await expect(participants.getByText("Charlie")).toBeVisible();
 
     await page.getByLabel("Participant name").fill("Charlie");
     await page.getByRole("button", { name: "Add", exact: true }).click();
