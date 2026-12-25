@@ -627,11 +627,12 @@ func New(db *sql.DB, cfg Config) http.Handler {
 					writeError(w, http.StatusBadRequest, "credits must be non-negative")
 					return
 				}
+				// Check inside the loop: the sum of huge values would overflow.
+				if v.Credits > settings.CreditBudget-total {
+					writeError(w, http.StatusBadRequest, "total credits exceed budget")
+					return
+				}
 				total += v.Credits
-			}
-			if total > settings.CreditBudget {
-				writeError(w, http.StatusBadRequest, "total credits exceed budget")
-				return
 			}
 			nominated, err := bs.ListNominated()
 			if err != nil {

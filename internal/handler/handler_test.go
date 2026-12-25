@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -589,6 +590,16 @@ func TestUserBooks_CannotDeleteNominationOfOthers(t *testing.T) {
 	}
 	if st := status(t, clients[0], http.MethodGet, url, ""); st != http.StatusOK {
 		t.Errorf("the nomination must still exist, got %d", st)
+	}
+}
+
+func TestVotes_HugeCreditsCannotOverflowTheBudget(t *testing.T) {
+	srv := setupTestServer(t)
+	clients, books := nominateAll(t, srv, 2)
+	body := fmt.Sprintf(`{"votes":[{"book_id":%d,"credits":%d},{"book_id":%d,"credits":%d}]}`,
+		books[0], math.MaxInt, books[1], math.MaxInt)
+	if st := status(t, clients[0], http.MethodPost, srv.URL+"/api/testclub/votes", body); st != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", st)
 	}
 }
 
