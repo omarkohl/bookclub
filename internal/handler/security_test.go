@@ -212,3 +212,60 @@ func TestRequestBody_IsLimited(t *testing.T) {
 		t.Errorf("expected 413, got %d", st)
 	}
 }
+
+func TestCrossOriginRequestsAreRefused(t *testing.T) {
+	srv := setupTestServer(t)
+	id := createParticipant(t, srv, "Alice").ID
+	for _, tc := range []struct {
+		name, header, value string
+		want                int
+	}{
+		{"other site", "Sec-Fetch-Site", "cross-site", http.StatusForbidden},
+		{"sibling subdomain", "Sec-Fetch-Site", "same-site", http.StatusForbidden},
+		{"other origin, old browser", "Origin", "https://evil.example", http.StatusForbidden},
+		{"own page", "Sec-Fetch-Site", "same-origin", http.StatusOK},
+		// A proxy may change the Host header; the public URL is still trusted.
+		{"public URL behind a proxy", "Origin", "https://club.example", http.StatusOK},
+		{"no browser", "", "", http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/testclub/login", strings.NewReader(fmt.Sprintf(`{"participant_id":%d}`, id)))
+			if tc.header != "" {
+				req.Header.Set(tc.header, tc.value)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Errorf("expected %d, got %d", tc.want, resp.StatusCode)
+			}
+		})
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	srv := setupTestServer(t)
+	for _, path := range []string{"/testclub/", "/api/testclub/participants"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		for h, want := range map[string]string{
+			"Content-Security-Policy": "frame-ancestors 'none'",
+			"X-Content-Type-Options":  "nosniff",
+			"X-Frame-Options":         "DENY",
+			"Referrer-Policy":         "same-origin",
+			"X-Robots-Tag":            "noindex",
+		} {
+			if got := resp.Header.Get(h); !strings.Contains(got, want) {
+				t.Errorf("%s: %s = %q, want %q", path, h, got, want)
+			}
+		}
+		if strings.HasPrefix(path, "/api/") && resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: API answers must not be cached", path)
+		}
+	}
+}

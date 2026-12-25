@@ -928,7 +928,7 @@ func New(db *sql.DB, cfg Config) http.Handler {
 		_, _ = w.Write(index)
 	})
 
-	return secure(mux)
+	return secure(mux, cfg.BaseURL)
 }
 
 // addToBacklog creates a backlog book from the JSON request body.

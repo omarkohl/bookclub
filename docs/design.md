@@ -116,6 +116,8 @@ If email is turned off, participants who have only an address cannot log in; the
 
 `internal/handler/security.go` applies these to every request:
 
+- Headers: Content-Security-Policy (own scripts and styles only, no framing), `nosniff`, `Referrer-Policy: same-origin` (URLs contain the club secret), `X-Robots-Tag: noindex`; API answers are not cached.
+- Browsers can send changes only from the app's own origin (`Sec-Fetch-Site` / `Origin` check). `BOOKCLUB_BASE_URL` is also trusted, for proxies that change the `Host` header.
 - Request bodies are limited to 1 MiB. The server has read and write timeouts.
 
 ### Documented Limitations

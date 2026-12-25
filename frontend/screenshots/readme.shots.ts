@@ -126,6 +126,8 @@ async function phone(browser: Browser, locale = "en-US", cookie?: string) {
     viewport: PHONE,
     deviceScaleFactor: 2,
     locale,
+    // The CSP blocks the style that addStyleTag adds.
+    bypassCSP: true,
   });
   if (cookie) {
     const [name, value] = cookie.split("=");
