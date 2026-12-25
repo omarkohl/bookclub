@@ -113,7 +113,7 @@ With email on, members can add an email address in **Account** and then log in w
 
 Members with an address also get reminder emails: when a phase starts, and 24 hours before a deadline if they have not nominated or have credits left. Each member chooses which ones in **Account**; every email has an unsubscribe link.
 
-The club secret forms the URL — pick something unguessable. Members select their name to log in; members with a password must also enter it, and members with an email address log in with a link (or their password). The admin can require a password for everyone.
+The club secret forms the URL — pick something unguessable, e.g. from `openssl rand -hex 16`. Members select their name to log in; members with a password must also enter it, and members with an email address log in with a link (or their password). The admin can require a password for everyone.
 
 ## Development
 

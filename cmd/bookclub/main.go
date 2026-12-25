@@ -45,6 +45,9 @@ func main() {
 	if os.Getenv("BOOKCLUB_ADMIN_SECRET") != "" {
 		log.Printf("warning: BOOKCLUB_ADMIN_SECRET is no longer used and can be removed. Admins are participants now.")
 	}
+	if weakClubSecret(clubSecret) {
+		log.Printf("warning: BOOKCLUB_CLUB_SECRET is easy to guess. Anyone who guesses it can log in as members without a password or email address. Use a long random value, e.g. from: openssl rand -hex 16")
+	}
 	logSetupLinkIfNoAdmin(db, baseURL, clubSecret)
 
 	go cleanup(db)
@@ -86,6 +89,11 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+// weakClubSecret reports whether the secret is short or the one from .env.example.
+func weakClubSecret(s string) bool {
+	return len(s) < 12 || s == "your-club-secret-here"
 }
 
 // mailerFromEnv returns an SMTP sender, or nil if BOOKCLUB_SMTP_HOST is not set.
