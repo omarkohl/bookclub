@@ -5,11 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-25
+
+### Upgrade notes
+
+- API: `PUT /admin/participants/{id}/email` now sends a confirmation link instead of setting the address at once. Send `"skip_confirmation": true` for the old behavior
 
 ### Added
 
-- Confirmation link when an admin sets the email address of a member. The admin can skip it; in the API this is `skip_confirmation`
+- Confirmation link when an admin sets the email address of a member. The admin can skip it
 
 ### Changed
 
@@ -111,6 +115,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker image with multi-stage build; SQLite database on a persistent volume
 - Binaries published for Linux, macOS, and Windows (amd64 and arm64)
 
+[0.6.0]: https://github.com/omarkohl/bookclub/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/omarkohl/bookclub/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/omarkohl/bookclub/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/omarkohl/bookclub/compare/v0.3.0...v0.4.0
