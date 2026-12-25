@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-25
+
+### Upgrade notes
+
+- Back up the database before you upgrade
+- Admins now log in as participants. `BOOKCLUB_ADMIN_SECRET` is no longer used and the admin UI is at `/{club}/admin/`. Open the setup link from the server log to create the first admin
+- The API has `phase` (`nominating`, `voting`, `revealed`) instead of `voting_state`; change it with `PUT /admin/phase`. Clubs with open voting move to the nominating phase
+- Set `BOOKCLUB_BASE_URL` to the public URL if a reverse proxy changes the `Host` header, or changes can be refused
+- Docker: the app no longer runs as root and the container changes the owner of `/data` (see `PUID` and `PGID`). With your own compose file and `cap_drop: ALL`, add `CHOWN`, `DAC_OVERRIDE`, `SETGID` and `SETUID`
+
+### Added
+
+- Login sessions, optional passwords and an admin setting to require them
+- Optional email (SMTP): login links, reminders for phases and deadlines, admin test email
+- Separate nominating and voting phases, with optional deadlines in the club time zone
+- English and German UI and emails
+- Help buttons that explain the main concepts
+- Favicon, app icons and link preview
+- `bookclub reset-login` to recover lost access
+- Warning at startup if the club secret is easy to guess
+
+### Changed
+
+- Your own nomination is at the top of the voting list; the other books are shuffled
+- The backlog is shuffled and shown in pages of 20
+- Book links must use `http` or `https`, and book fields have length limits
+- The Docker container runs without root rights, with configurable `PUID` and `PGID`
+
+### Fixed
+
+- Too long book fields caused a server error
+
+### Security
+
+- The server takes the identity from the login session; before, anyone could read or change the votes of another participant
+- Only the nominator can delete a nomination; before, any member could delete it and its votes
+- Very large credit values can no longer bypass the budget
+- Cross-origin changes are refused and security headers are sent
+- Request size and connection time are limited
+- New database files are readable only by their owner
+
 ## [0.4.1] - 2026-11-08
 
 ### Fixed
@@ -58,6 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker image with multi-stage build; SQLite database on a persistent volume
 - Binaries published for Linux, macOS, and Windows (amd64 and arm64)
 
+[0.5.0]: https://github.com/omarkohl/bookclub/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/omarkohl/bookclub/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/omarkohl/bookclub/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/omarkohl/bookclub/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/omarkohl/bookclub/compare/v0.1.0...v0.2.0
