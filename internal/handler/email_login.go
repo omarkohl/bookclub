@@ -145,7 +145,7 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusConflict, taken)
 			return
 		}
-		token, err := a.conf.Create(pid, addr)
+		token, err := a.conf.Create(pid, addr, sessionToken(r))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to create confirmation")
 			return
@@ -180,17 +180,21 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusInternalServerError, "failed to remove email")
 			return
 		}
+		if err := a.endAccess(pid, sessionToken(r)); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to end other sessions")
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
 	// Confirm an address. No session needed: the link may be opened on another device.
 	mux.HandleFunc("POST "+apiPrefix+"confirm-email/{token}", func(w http.ResponseWriter, r *http.Request) {
-		pid, addr, err := a.conf.Consume(r.PathValue("token"))
+		c, err := a.conf.Consume(r.PathValue("token"))
 		if err != nil {
 			writeError(w, http.StatusNotFound, invalidLink)
 			return
 		}
-		if err := a.ps.SetEmail(pid, addr); err != nil {
+		if err := a.ps.SetEmail(c.ParticipantID, c.Email); err != nil {
 			if errors.Is(err, store.ErrEmailTaken) {
 				writeError(w, http.StatusConflict, taken)
 				return
@@ -198,7 +202,12 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			writeError(w, http.StatusNotFound, invalidLink)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"email": addr})
+		// Sessions from before the address existed may be someone else's.
+		if err := a.sess.DeleteOthersByHash(c.ParticipantID, c.SessionHash); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to end other sessions")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"email": c.Email})
 	})
 
 	// Admin: set an address (confirmed at once) or clear it ("").
@@ -222,16 +231,14 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 				return
 			}
 		}
-		if addr == "" {
-			p, err := a.ps.GetByID(id)
-			if err != nil {
-				writeError(w, http.StatusNotFound, "participant not found")
-				return
-			}
-			if p.IsAdmin && !p.HasPassword {
-				writeError(w, http.StatusBadRequest, "an admin needs a login method; remove their admin rights first")
-				return
-			}
+		old, err := a.ps.GetByID(id)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "participant not found")
+			return
+		}
+		if addr == "" && old.IsAdmin && !old.HasPassword {
+			writeError(w, http.StatusBadRequest, "an admin needs a login method; remove their admin rights first")
+			return
 		}
 		if err := a.ps.SetEmail(id, addr); err != nil {
 			switch {
@@ -244,9 +251,10 @@ func (a *auth) registerEmailLoginRoutes(mux, adminMux *http.ServeMux, apiPrefix,
 			}
 			return
 		}
-		if addr == "" {
-			// Account recovery: whoever had access through the address loses it.
-			if err := a.sess.DeleteByParticipant(id); err != nil {
+		if addr == "" || addr != old.Email {
+			// Whoever had access before loses it; the admin who does this
+			// for their own account stays logged in.
+			if err := a.endAccess(id, sessionToken(r)); err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to end sessions")
 				return
 			}

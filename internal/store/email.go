@@ -79,9 +79,18 @@ func NewEmailConfirmationStore(db *sql.DB) *EmailConfirmationStore {
 	return &EmailConfirmationStore{db: db}
 }
 
-// Create stores a pending address change and returns the link token. It
-// replaces earlier pending changes of the participant.
-func (s *EmailConfirmationStore) Create(participantID int, email string) (string, error) {
+// EmailConfirmation is a pending address change.
+type EmailConfirmation struct {
+	ParticipantID int
+	Email         string
+	// SessionHash is the hash of the session token that asked for the change.
+	SessionHash string
+}
+
+// Create stores a pending address change, asked for by the session with
+// sessionToken, and returns the link token. It replaces earlier pending
+// changes of the participant.
+func (s *EmailConfirmationStore) Create(participantID int, email, sessionToken string) (string, error) {
 	token, err := NewToken()
 	if err != nil {
 		return "", err
@@ -94,8 +103,8 @@ func (s *EmailConfirmationStore) Create(participantID int, email string) (string
 	if _, err := tx.Exec("DELETE FROM email_confirmations WHERE participant_id = ?", participantID); err != nil {
 		return "", fmt.Errorf("delete old confirmations: %w", err)
 	}
-	if _, err := tx.Exec("INSERT INTO email_confirmations (token_hash, participant_id, email, expires_at) VALUES (?, ?, ?, ?)",
-		HashToken(token), participantID, NormalizeEmail(email), time.Now().Add(ConfirmationTTL).Unix()); err != nil {
+	if _, err := tx.Exec("INSERT INTO email_confirmations (token_hash, participant_id, email, expires_at, session_hash) VALUES (?, ?, ?, ?, ?)",
+		HashToken(token), participantID, NormalizeEmail(email), time.Now().Add(ConfirmationTTL).Unix(), HashToken(sessionToken)); err != nil {
 		return "", fmt.Errorf("insert confirmation: %w", err)
 	}
 	return token, tx.Commit()
@@ -107,14 +116,15 @@ func (s *EmailConfirmationStore) DeleteByParticipant(participantID int) error {
 	return err
 }
 
-// Consume deletes a valid confirmation and returns its participant and
-// address. It returns sql.ErrNoRows for unknown or expired tokens.
-func (s *EmailConfirmationStore) Consume(token string) (int, string, error) {
-	var pid int
-	var email string
-	err := s.db.QueryRow("DELETE FROM email_confirmations WHERE token_hash = ? AND expires_at > ? RETURNING participant_id, email",
-		HashToken(token), time.Now().Unix()).Scan(&pid, &email)
-	return pid, email, err
+// Consume deletes a valid confirmation and returns it. It returns sql.ErrNoRows for unknown or expired tokens.
+func (s *EmailConfirmationStore) Consume(token string) (*EmailConfirmation, error) {
+	c := &EmailConfirmation{}
+	err := s.db.QueryRow("DELETE FROM email_confirmations WHERE token_hash = ? AND expires_at > ? RETURNING participant_id, email, session_hash",
+		HashToken(token), time.Now().Unix()).Scan(&c.ParticipantID, &c.Email, &c.SessionHash)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 // LoginRequest is a pending magic link login.

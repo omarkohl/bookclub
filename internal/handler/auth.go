@@ -80,6 +80,17 @@ func (a *auth) startSession(w http.ResponseWriter, r *http.Request, participantI
 	return nil
 }
 
+// endAccess ends all sessions of a participant except the one with
+// keepToken ("" keeps none), and their pending email confirmations. Call it
+// when a login method changes: whoever had access before must log in again,
+// and must not get back in with a link they asked for earlier.
+func (a *auth) endAccess(participantID int, keepToken string) error {
+	if err := a.sess.DeleteOthers(participantID, keepToken); err != nil {
+		return err
+	}
+	return a.conf.DeleteByParticipant(participantID)
+}
+
 // userHandler is an HTTP handler that runs with an authenticated participant.
 type userHandler func(w http.ResponseWriter, r *http.Request, participantID int)
 
@@ -217,6 +228,10 @@ func (a *auth) register(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix str
 					return
 				}
 				p.HasPassword = true
+				if err := a.endAccess(p.ID, ""); err != nil {
+					writeError(w, http.StatusInternalServerError, "failed to end other sessions")
+					return
+				}
 			}
 		}
 		if err := a.startSession(w, r, p.ID); err != nil {
@@ -238,7 +253,7 @@ func (a *auth) register(mux, adminMux *http.ServeMux, apiPrefix, adminPrefix str
 	})
 
 	mux.HandleFunc("POST "+apiPrefix+"logout-all", requireUser(a.sess, func(w http.ResponseWriter, r *http.Request, pid int) {
-		if err := a.sess.DeleteByParticipant(pid); err != nil {
+		if err := a.endAccess(pid, ""); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to log out")
 			return
 		}
@@ -323,7 +338,7 @@ func (a *auth) registerPasswordRoutes(mux, adminMux *http.ServeMux, apiPrefix, a
 			return
 		}
 		// Someone who knew the old password must not stay logged in.
-		if err := a.sess.DeleteOthers(pid, sessionToken(r)); err != nil {
+		if err := a.endAccess(pid, sessionToken(r)); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to end other sessions")
 			return
 		}
@@ -389,11 +404,7 @@ func (a *auth) registerPasswordRoutes(mux, adminMux *http.ServeMux, apiPrefix, a
 			writeError(w, http.StatusInternalServerError, "failed to clear password")
 			return
 		}
-		if err := a.conf.DeleteByParticipant(id); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to end pending email changes")
-			return
-		}
-		if err := a.sess.DeleteByParticipant(id); err != nil {
+		if err := a.endAccess(id, ""); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to end sessions")
 			return
 		}
@@ -507,7 +518,7 @@ func (a *auth) registerSetupRoutes(mux *http.ServeMux, apiPrefix string) {
 			writeError(w, http.StatusInternalServerError, "failed to use link")
 			return
 		}
-		if err := a.sess.DeleteByParticipant(id); err != nil {
+		if err := a.endAccess(id, ""); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to end old sessions")
 			return
 		}
@@ -545,6 +556,14 @@ func (a *auth) registerAdminRoleRoutes(adminMux *http.ServeMux, adminPrefix stri
 		}
 		if !req.IsAdmin && p.IsAdmin && !a.otherAdminExists(w) {
 			return
+		}
+		if req.IsAdmin && !p.IsAdmin {
+			// First, so that no earlier session ever has admin rights: only
+			// someone who can use the login method gets them.
+			if err := a.endAccess(id, ""); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to end sessions")
+				return
+			}
 		}
 		if err := a.ps.SetAdmin(id, req.IsAdmin); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to update participant")

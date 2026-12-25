@@ -64,7 +64,8 @@ Passwords are optional. Each participant can set, change or remove their own pas
 
 - At least 8 characters, at most 72 bytes (bcrypt limit). No other rules. bcrypt cost 12.
 - A participant with a password must send it at login (`password_required`). Wrong passwords answer `invalid_password`. After 5 failures the participant is locked out for 1 minute (429 `locked_out`, in memory).
-- Changing the password ends all other sessions of the participant.
+- A new or changed login method ends the earlier access: all other sessions of the participant and their pending email confirmations. This applies to setting or changing a password, confirming, changing or removing an address, setup links, and changes by an admin. Reason: until then anyone with the club link could log in by name.
+- Promoting a participant to admin ends all of their sessions, so only someone who can use the login method gets admin rights.
 - Admin setting **require login method**: participants without a password must set one at login (`setup_required`, then send `new_password`). They cannot remove their only login method while it is on.
 - The admin can clear a participant's password (not the only login method of an admin). This also ends all of their sessions.
 
@@ -75,8 +76,8 @@ Email is optional. It is on when `BOOKCLUB_SMTP_HOST` is set (SMTP only, no prov
 #### Email addresses
 
 - Optional, at most one per participant, unique across participants (trimmed, lower-case).
-- A participant sets their own address in the Account panel (`PUT /email`). It becomes active only after they open the confirmation link (`/{club}/confirm-email/{token}`, 24 h); the old address stays active until then. An address in use by someone else is refused with a generic error that does not name the owner.
-- An admin sets an address directly, without confirmation (`PUT /admin/participants/{id}/email`). An empty address removes it and ends all sessions of the participant (account recovery).
+- A participant sets their own address in the Account panel (`PUT /email`). It becomes active only after they open the confirmation link (`/{club}/confirm-email/{token}`, 24 h); the old address stays active until then. The browser that asked stays logged in. An address in use by someone else is refused with a generic error that does not name the owner.
+- An admin sets an address directly, without confirmation (`PUT /admin/participants/{id}/email`). A new or empty address ends all sessions of the participant (account recovery).
 - Privacy: addresses go only to their owner (`/me`) and to admins. The public participant list carries only `can_email` (address set and email on).
 - A participant with an address can never log in by name only (`email_login_required`). An address counts as a login method.
 - Changing or removing an address ends pending magic links and pending confirmations. Clearing the password (admin or `reset-login`) also ends pending confirmations: an intruder must not regain access with a link they asked for earlier.

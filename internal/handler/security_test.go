@@ -1,0 +1,145 @@
+package handler_test
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/omar/bookclub/internal/handler"
+	"github.com/omar/bookclub/internal/mail"
+	"github.com/omar/bookclub/internal/store"
+)
+
+// reqStatus sends a JSON request and returns the status code.
+func reqStatus(t *testing.T, c *http.Client, method, url, body string) int {
+	t.Helper()
+	resp := doJSON(t, c, method, url, body)
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+// askConfirmation asks to set addr and returns the token of the confirmation link.
+func askConfirmation(t *testing.T, srv *httptest.Server, rec *mail.Recorder, c *http.Client, body string) string {
+	t.Helper()
+	if st := reqStatus(t, c, http.MethodPut, srv.URL+"/api/testclub/email", body); st != http.StatusAccepted {
+		t.Fatalf("set email: expected 202, got %d", st)
+	}
+	return linkToken(t, confirmLinkRe, rec.Last())
+}
+
+// Anyone can log in by name until a member has a login method. That access,
+// and a confirmation link asked for with it, must end when they get one.
+func TestLoginMethodChange_EndsEarlierAccess(t *testing.T) {
+	const intruderMail = `{"email":"intruder@example.com"}`
+	type env struct {
+		srv   *httptest.Server
+		rec   *mail.Recorder
+		id    int
+		alice *http.Client
+	}
+	adminPut := func(t *testing.T, e env, path, body string) {
+		t.Helper()
+		url := fmt.Sprintf("%s%sparticipants/%d/%s", e.srv.URL, adminBase, e.id, path)
+		if st := reqStatus(t, adminC(t, e.srv), http.MethodPut, url, body); st != http.StatusOK {
+			t.Fatalf("admin PUT %s: expected 200, got %d", path, st)
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(t *testing.T, e env)
+	}{
+		{"member sets a password", func(t *testing.T, e env) {
+			if st := setPassword(t, e.srv, e.alice, `{"new_password":"alicepass"}`); st != http.StatusNoContent {
+				t.Fatalf("set password: got %d", st)
+			}
+		}},
+		{"member logs out everywhere", func(t *testing.T, e env) {
+			if st := reqStatus(t, e.alice, http.MethodPost, e.srv.URL+"/api/testclub/logout-all", ""); st != http.StatusNoContent {
+				t.Fatalf("logout-all: got %d", st)
+			}
+		}},
+		{"member sets the required password at login", func(t *testing.T, e env) {
+			st := reqStatus(t, adminC(t, e.srv), http.MethodPut, e.srv.URL+adminBase+"settings", `{"credit_budget":100,"require_login_method":true}`)
+			if st != http.StatusOK {
+				t.Fatalf("settings: got %d", st)
+			}
+			st, _, _ = tryLogin(t, e.srv, fmt.Sprintf(`{"participant_id":%d,"new_password":"alicepass"}`, e.id))
+			if st != http.StatusOK {
+				t.Fatalf("login: got %d", st)
+			}
+		}},
+		{"admin sets an address", func(t *testing.T, e env) {
+			adminPut(t, e, "email", `{"email":"alice@example.com"}`)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, rec := setupMailServer(t)
+			id := createParticipant(t, srv, "Alice").ID
+			intruder := loginAs(t, srv, id)
+			token := askConfirmation(t, srv, rec, intruder, intruderMail)
+			tc.change(t, env{srv, rec, id, loginAs(t, srv, id)})
+
+			if st := meStatus(t, srv, intruder); st != http.StatusUnauthorized {
+				t.Errorf("earlier session: expected 401, got %d", st)
+			}
+			if st := reqStatus(t, newClient(t), http.MethodPost, srv.URL+"/api/testclub/confirm-email/"+token, ""); st != http.StatusNotFound {
+				t.Errorf("earlier confirmation link: expected 404, got %d", st)
+			}
+		})
+	}
+}
+
+func TestSetupLink_EndsPendingConfirmation(t *testing.T) {
+	rec := &mail.Recorder{}
+	srv, db := setupEmptyServerWith(t, func(c *handler.Config) { c.Mailer = rec })
+	p, err := store.NewParticipantStore(db).Create("Alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := askConfirmation(t, srv, rec, loginAs(t, srv, p.ID), `{"email":"intruder@example.com"}`)
+	setup, err := store.NewSetupTokenStore(db).CreateBootstrap()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := reqStatus(t, newClient(t), http.MethodPost, srv.URL+"/api/testclub/setup/"+setup, fmt.Sprintf(`{"participant_id":%d,"password":"alicepass"}`, p.ID))
+	if st != http.StatusOK {
+		t.Fatalf("setup: got %d", st)
+	}
+	if st := reqStatus(t, newClient(t), http.MethodPost, srv.URL+"/api/testclub/confirm-email/"+token, ""); st != http.StatusNotFound {
+		t.Errorf("expected 404 for the old confirmation link, got %d", st)
+	}
+}
+
+func TestConfirmEmail_EndsOtherSessions(t *testing.T) {
+	srv, rec := setupMailServer(t)
+	id := createParticipant(t, srv, "Alice").ID
+	intruder, alice := loginAs(t, srv, id), loginAs(t, srv, id)
+	confirmEmail(t, srv, rec, alice, "alice@example.com")
+	if st := meStatus(t, srv, intruder); st != http.StatusUnauthorized {
+		t.Errorf("other session: expected 401, got %d", st)
+	}
+	if st := meStatus(t, srv, alice); st != http.StatusOK {
+		t.Errorf("the browser that asked must stay logged in, got %d", st)
+	}
+}
+
+func TestPromoteAdmin_NeedsNewLogin(t *testing.T) {
+	srv := setupTestServer(t)
+	id := createParticipant(t, srv, "Alice").ID
+	c := loginAs(t, srv, id)
+	setPassword(t, srv, c, `{"new_password":"alicepass"}`)
+	url := fmt.Sprintf("%s%sparticipants/%d/admin", srv.URL, adminBase, id)
+	if st := reqStatus(t, adminC(t, srv), http.MethodPut, url, `{"is_admin":true}`); st != http.StatusOK {
+		t.Fatalf("promote: got %d", st)
+	}
+	if st := meStatus(t, srv, c); st != http.StatusUnauthorized {
+		t.Errorf("a session from before must not get admin rights, got %d", st)
+	}
+	// Setting the same role again changes nothing.
+	_, _, c = tryLogin(t, srv, fmt.Sprintf(`{"participant_id":%d,"password":"alicepass"}`, id))
+	reqStatus(t, adminC(t, srv), http.MethodPut, url, `{"is_admin":true}`)
+	if st := meStatus(t, srv, c); st != http.StatusOK {
+		t.Errorf("no role change: expected 200, got %d", st)
+	}
+}

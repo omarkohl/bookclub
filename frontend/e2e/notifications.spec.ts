@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { startServer, type TestServer } from "./helpers";
+import { startServer, type TestServer, userFetch } from "./helpers";
 
 let server: TestServer;
 
@@ -19,16 +19,20 @@ test("member chooses which reminder emails to get", async ({ page }) => {
   });
   const { id } = await res.json();
 
-  // Log in before the address is set: then name-only login stops working.
-  await page.goto(server.clubUrl);
-  await page.getByRole("button", { name: "Ines" }).click();
-  await expect(page.getByRole("button", { name: "Logout" })).toBeVisible();
+  await userFetch(server, id, "/password", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ new_password: "inessecret" }),
+  });
   await server.adminFetch(`${server.adminApiBase}/participants/${id}/email`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: "ines@example.com" }),
   });
-  await page.reload();
+  await page.goto(server.clubUrl);
+  await page.getByRole("button", { name: "Ines" }).click();
+  await page.getByLabel("Password").fill("inessecret");
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
   await page.getByRole("button", { name: "Account" }).click();
 
   const started = page.getByLabel("Voting starts");

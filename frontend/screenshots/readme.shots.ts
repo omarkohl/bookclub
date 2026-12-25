@@ -83,10 +83,6 @@ test.beforeAll(async () => {
 
   // Bob logs in with a password or an email link.
   await as("Bob", "/password", json({ new_password: "bobsecret" }, "PUT"));
-  await server.adminFetch(
-    `${server.adminApiBase}/participants/${ids.Bob}/email`,
-    json({ email: "bob@example.com" }, "PUT"),
-  );
 
   const bookIds: number[] = [];
   const nominators = [ADMIN, "Bob", "Carol", "Dan"];
@@ -103,6 +99,11 @@ test.beforeAll(async () => {
       .filter((v) => v.credits > 0);
     await as(name, "/votes", json({ votes }));
   }
+  // This ends the session that as("Bob") uses, so it comes after his votes.
+  await server.adminFetch(
+    `${server.adminApiBase}/participants/${ids.Bob}/email`,
+    json({ email: "bob@example.com" }, "PUT"),
+  );
 
   await server.adminFetch(
     `${server.adminApiBase}/schedule`,

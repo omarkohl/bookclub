@@ -67,13 +67,17 @@ func (e *reminderEnv) mailsTo(addr, subject string) []mail.Message {
 func (e *reminderEnv) member(t *testing.T, name, addr string) (int, *http.Client) {
 	t.Helper()
 	p := createParticipant(t, e.srv, name)
-	// Log in first: with an address, name-only login is no longer possible.
 	c := loginAs(t, e.srv, p.ID)
 	if addr != "" {
+		// A new address ends the session; the password lets them log in again.
+		if st := setPassword(t, e.srv, c, `{"new_password":"memberpass"}`); st != http.StatusNoContent {
+			t.Fatalf("set password: %d", st)
+		}
 		url := fmt.Sprintf("%s%sparticipants/%d/email", e.srv.URL, adminBase, p.ID)
 		if st := status(t, adminC(t, e.srv), http.MethodPut, url, fmt.Sprintf(`{"email":%q}`, addr)); st != http.StatusOK {
 			t.Fatalf("set email: %d", st)
 		}
+		_, _, c = tryLogin(t, e.srv, fmt.Sprintf(`{"participant_id":%d,"password":"memberpass"}`, p.ID))
 	}
 	return p.ID, c
 }

@@ -95,8 +95,13 @@ func (s *SessionStore) DeleteByParticipant(participantID int) error {
 
 // DeleteOthers ends all sessions of a participant except the given one.
 func (s *SessionStore) DeleteOthers(participantID int, keepToken string) error {
+	return s.DeleteOthersByHash(participantID, HashToken(keepToken))
+}
+
+// DeleteOthersByHash is DeleteOthers for a caller that has only the token's hash.
+func (s *SessionStore) DeleteOthersByHash(participantID int, keepHash string) error {
 	_, err := s.db.Exec(
-		"DELETE FROM sessions WHERE participant_id = ? AND token_hash != ?", participantID, HashToken(keepToken),
+		"DELETE FROM sessions WHERE participant_id = ? AND token_hash != ?", participantID, keepHash,
 	)
 	return err
 }

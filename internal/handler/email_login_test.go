@@ -414,14 +414,14 @@ func TestResetLogin_EndsPendingConfirmation(t *testing.T) {
 	_, db := setupEmptyServer(t)
 	p, _ := store.NewParticipantStore(db).Create("Alice")
 	conf := store.NewEmailConfirmationStore(db)
-	token, err := conf.Create(p.ID, "intruder@example.com")
+	token, err := conf.Create(p.ID, "intruder@example.com", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ResetLogin(db, "Alice", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := conf.Consume(token); err == nil {
+	if _, err := conf.Consume(token); err == nil {
 		t.Error("the pending confirmation must end")
 	}
 }
@@ -433,6 +433,7 @@ func TestPassword_CannotRemoveWhileEmailIsOff(t *testing.T) {
 	setPassword(t, srv, c, `{"new_password":"alicepass"}`)
 	resp := doJSON(t, adminC(t, srv), http.MethodPut, fmt.Sprintf("%s%sparticipants/%d/email", srv.URL, adminBase, alice.ID), `{"email":"alice@example.com"}`)
 	resp.Body.Close()
+	_, _, c = tryLogin(t, srv, fmt.Sprintf(`{"participant_id":%d,"password":"alicepass"}`, alice.ID))
 	resp = doJSON(t, c, http.MethodDelete, srv.URL+"/api/testclub/password", `{"current_password":"alicepass"}`)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
