@@ -6,6 +6,9 @@ help: ## Show available targets
 GIT_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//' | sed 's/-[0-9]*-g\([a-f0-9]*\)/-dev+\1/' || echo "dev")
 BUILD_DATE  := $(shell date -u +%Y-%m-%d)
 
+# The Go code embeds this directory, so it must exist to compile.
+EMBED_INDEX := internal/handler/frontend/index.html
+
 build: build-frontend build-backend ## Build everything (frontend + Go binary)
 
 build-frontend: ## Build frontend with Vite
@@ -21,7 +24,7 @@ lint: lint-frontend lint-backend ## Run all linters
 lint-frontend: ## Run ESLint on frontend
 	cd frontend && npx eslint
 
-lint-backend: ## Run golangci-lint on Go code
+lint-backend: $(EMBED_INDEX) ## Run golangci-lint on Go code
 	golangci-lint run ./...
 
 fmt: ## Format all code
@@ -34,9 +37,11 @@ fmt-check: ## Check formatting without modifying files
 
 test: test-backend test-frontend ## Run all tests
 
-test-backend: ## Run Go integration tests
-	@mkdir -p internal/handler/frontend
-	@test -f internal/handler/frontend/index.html || echo '<!DOCTYPE html><html><body>placeholder</body></html>' > internal/handler/frontend/index.html
+$(EMBED_INDEX):
+	@mkdir -p $(@D)
+	@echo '<!DOCTYPE html><html><body>placeholder</body></html>' > $@
+
+test-backend: $(EMBED_INDEX) ## Run Go integration tests
 	go test ./... -v
 
 test-frontend: ## Run frontend tests (Vitest)
@@ -57,7 +62,7 @@ dev: ## Start both backend and frontend dev servers
 dev-frontend: ## Start Vite dev server (frontend only, proxies /api to :8080)
 	cd frontend && npm run dev
 
-dev-backend: ## Start Go backend with default club secret (club)
+dev-backend: $(EMBED_INDEX) ## Start Go backend with default club secret (club)
 	go run ./cmd/bookclub
 
 clean: ## Remove build artifacts
