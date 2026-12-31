@@ -25,7 +25,7 @@ export const de: Messages = {
   book: {
     title: "Buchtitel",
     authors: "Autor(en)",
-    descriptionOptional: "Beschreibung (optional)",
+    descriptionOptional: "Beschreibung (optional, Markdown)",
     linkOptional: "Link (optional)",
     description: "Beschreibung",
     link: "Link",
@@ -127,6 +127,40 @@ export const de: Messages = {
     empty: "Keine Bücher im Backlog.",
     noMatches: "Keine passenden Bücher.",
     showMore: "Mehr anzeigen",
+  },
+  archive: {
+    heading: "Gelesene Bücher",
+    voteHistory: "Damalige Abstimmung: {{score}} Punkte",
+    reminder: "Wie hat es dir gefallen?",
+    dismiss: "Erinnerung schließen",
+    rate: "Bewerten",
+    rateNamed: "{{title}} bewerten",
+    rateToSee: "Bewerte dieses Buch, um die Meinungen der anderen zu sehen.",
+    yourRating: "Deine Bewertung: {{stars}}/10",
+    otherRating: "{{name}}: {{stars}}/10",
+    noOthers: "Sonst hat noch niemand dieses Buch bewertet.",
+    stars: "Sterne",
+    starsCount_one: "{{count}} Stern",
+    starsCount_other: "{{count}} Sterne",
+    review: "Rezension (optional)",
+    markdownHint: "Du kannst Markdown verwenden.",
+    editNamed: "Deine Bewertung von {{title}} bearbeiten",
+    deleteNamed: "Deine Bewertung von {{title}} löschen",
+    confirmDeleteRating:
+      "Deine Bewertung von „{{title}}“ löschen? Du siehst dann die Bewertungen der anderen nicht mehr.",
+    confirmDeleteReview:
+      "Deine Bewertung UND deine Rezension von „{{title}}“ löschen? Dein Rezensionstext geht endgültig verloren. Du siehst dann die Bewertungen der anderen nicht mehr.",
+    confirmClearReview:
+      "Deine Rezension von „{{title}}“ löschen? Der Text geht endgültig verloren.",
+    failed: "Die Aktion ist fehlgeschlagen",
+    archiveNamed: "{{title}} archivieren",
+    archive: "Archivieren",
+    confirmWinner:
+      "Den Gewinner „{{title}}“ als gelesen archivieren? Die Mitglieder bekommen ihre Punkte zurück und sehen die Stimmen als Verlauf. Das lässt sich nicht rückgängig machen. Bei „Abbrechen“ bleibt das Buch nominiert; die neue Phase beginnt in beiden Fällen.",
+    confirmArchive:
+      "„{{title}}“ als gelesen archivieren? Die Mitglieder bekommen ihre Punkte zurück. Alle können die aktuellen Stimmen dafür als Verlauf sehen. Das lässt sich nicht rückgängig machen.",
+    confirmDeleteBook:
+      "„{{title}}“ mit allen Bewertungen und Rezensionen löschen? Das lässt sich nicht rückgängig machen.",
   },
   voting: {
     vote: "Abstimmen",
@@ -290,7 +324,8 @@ export const de: Messages = {
     clearPasswordOf: "Passwort von {{name}} löschen",
     clearPassword: "Passwort löschen",
     deleteNamed: "{{name}} löschen",
-    deleteConfirm: "{{name}} und die zugehörigen Stimmen löschen?",
+    deleteConfirm:
+      "{{name}} mit Stimmen, Bewertungen und Rezensionen löschen? Das lässt sich nicht rückgängig machen.",
     nominatedBooks: "Nominierte Bücher",
     noNominations: "Noch keine Nominierungen.",
     backlog: "Backlog",

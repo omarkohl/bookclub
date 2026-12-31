@@ -120,6 +120,7 @@ If email is turned off, participants who have only an address cannot log in; the
 - Browsers can send changes only from the app's own origin (`Sec-Fetch-Site` / `Origin` check). `BOOKCLUB_BASE_URL` is also trusted, for proxies that change the `Host` header.
 - Request bodies are limited to 1 MiB. The server has read and write timeouts.
 - Book links must be `http://` or `https://`.
+- Book descriptions and reviews are Markdown (`react-markdown`): raw HTML is shown as text, unsafe link targets are removed, and images are not loaded (tracking).
 
 A new database file is readable only by its owner (mode 0600).
 
@@ -160,6 +161,7 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `link` (text, nullable, max 2000 chars)
 - `nominated_by` (FK → participants, nullable, ON DELETE RESTRICT) — nullable because backlog books have no nominator; RESTRICT ensures the app must move the book to backlog before deleting the participant, failing loudly if it doesn't
 - `status` (text, CHECK: `nominated` | `backlog`)
+- `archived_at` (integer, nullable, Unix seconds) — set = read book; status is `backlog` in the table and `archived` in the API
 - `created_at` (timestamp)
 
 **votes**
@@ -167,6 +169,12 @@ Schema is auto-migrated on startup. Migrations are embedded in the Go binary and
 - `book_id` (FK → books, ON DELETE CASCADE)
 - `credits` (integer, CHECK: > 0) — credits assigned by this user to this book; row is deleted when credits reach 0
 - Primary key on `(participant_id, book_id)`
+
+**ratings** — PK `(participant_id, book_id)`, both CASCADE; `stars` (1–10), `review` (text, max 10000 chars, "" = none)
+
+**archived_votes** — like `votes`, for archived books only
+
+**rating_reminders** — PK `(participant_id, book_id)`, both CASCADE; `shown` (1–2), `last_shown_at` (Unix seconds)
 
 **setup_tokens** — one-time links
 - `token_hash` (text, PK)
@@ -210,7 +218,17 @@ The admin changes the phase in any direction (`PUT /admin/phase`). Each change i
 
 Optional, one for Nominating and one for Voting (`PUT /admin/schedule` with the club `timezone` and wall times like `2030-01-31T18:00`; `""` clears). They must be in the future, and the voting deadline after the nominating one. Responses give deadlines in club time with offset. A background job (every minute) ends a phase at its deadline: Nominating → Voting → Revealed. The deadline of a phase is cleared when the phase ends (by deadline or by hand). Entering a phase whose deadline has passed is refused until the admin moves or clears it. The wall times always belong to the time zone sent with them, so a new time zone moves the instants.
 
-There is no formal "round" concept. After the group picks a book, the admin typically deletes the winning book and switches back to Nominating. Existing nominations and votes carry over — users likely haven't changed their minds about what they want to read next.
+There is no formal "round" concept. After the group picks a book, the admin typically archives it once it is read (or deletes it) and switches back to Nominating. Existing nominations and votes carry over — users likely haven't changed their minds about what they want to read next.
+
+## Read Books (Archive)
+
+- Only admins archive a book (nominated or backlog): `POST /admin/books/{id}/archive`.
+- When an admin switches from Revealed to Nominating, the admin UI offers to archive the winner (highest score; each one on a tie). The admin confirms or declines. The server never archives by itself. Its nominator is removed. It cannot be moved back.
+- The votes it has at that moment move to `archived_votes`: history that every member sees (names, credits, score). They do not count against any budget. A book without votes at that moment (e.g. moved to the backlog before) has none.
+- Members cannot edit, delete or nominate archived books. Admins can edit and delete them; deleting also deletes all ratings and reviews.
+- Each member can rate an archived book with 1–10 stars and add a review (`PUT`/`DELETE /books/{id}/rating`). A review needs a rating. Deleting the rating deletes the review. The UI warns before review text is lost.
+- `GET /archive` returns the ratings and reviews of others (with names) only for books the member has rated. Without an own rating, not even their number is sent.
+- In-app reminder to rate, never by email: `POST /rating-reminders` returns the books to remind of and counts them as shown. Per member and book: at the first visit after archiving, then at the first visit 7 days or more later, then never. Members who joined after the book was archived get none.
 
 ## Quadratic Voting
 

@@ -25,6 +25,7 @@ import { EmailLogin } from "../components/EmailLogin";
 import { formatDeadline } from "../phases";
 import { BACKLOG_PAGE_SIZE, orderBacklog } from "../backlog";
 import { Help } from "../components/Help";
+import { ReadBooks } from "../components/ReadBooks";
 
 export function UserPage({ apiBase }: { apiBase: string }) {
   const { t, i18n } = useTranslation();
@@ -280,8 +281,9 @@ export function UserPage({ apiBase }: { apiBase: string }) {
   const canNominate = phase === "nominating";
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-8 pt-2">
-      <div className="flex items-center justify-between gap-2">
+    <div className="mx-auto flex max-w-2xl flex-col px-4 pb-8 pt-2">
+      {/* -order-2 keeps the header above the rating reminder. */}
+      <div className="-order-2 flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-sm text-stone-500">
           {selectedParticipant.name}
         </span>
@@ -376,6 +378,8 @@ export function UserPage({ apiBase }: { apiBase: string }) {
         canNominate={canNominate}
         queryClient={queryClient}
       />
+
+      <ReadBooks apiBase={apiBase} />
     </div>
   );
 }

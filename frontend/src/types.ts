@@ -23,6 +23,23 @@ export interface Book {
   created_at?: string;
 }
 
+export interface Rating {
+  /** Empty for the own rating. */
+  name?: string;
+  stars: number;
+  review: string;
+}
+
+/** A book the club has read, as the logged-in member sees it. */
+export interface ArchivedBook extends Book {
+  my_rating: Rating | null;
+  /** Ratings of others; empty until the member rates the book. */
+  ratings: Rating[];
+  /** The votes when the book was archived. */
+  votes: VoteDetail[];
+  score: number;
+}
+
 export type Phase = "nominating" | "voting" | "revealed";
 
 export interface Settings {

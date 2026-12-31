@@ -23,7 +23,7 @@ export const en = {
   book: {
     title: "Book title",
     authors: "Author(s)",
-    descriptionOptional: "Description (optional)",
+    descriptionOptional: "Description (optional, Markdown)",
     linkOptional: "Link (optional)",
     description: "Description",
     link: "Link",
@@ -120,6 +120,40 @@ export const en = {
     empty: "No books in backlog.",
     noMatches: "No matching books.",
     showMore: "Show more",
+  },
+  archive: {
+    heading: "Read Books",
+    voteHistory: "Vote history: score {{score}}",
+    reminder: "How did you like it?",
+    dismiss: "Close reminder",
+    rate: "Rate",
+    rateNamed: "Rate {{title}}",
+    rateToSee: "Rate this book to see what others think.",
+    yourRating: "Your rating: {{stars}}/10",
+    otherRating: "{{name}}: {{stars}}/10",
+    noOthers: "Nobody else has rated this book yet.",
+    stars: "Stars",
+    starsCount_one: "{{count}} star",
+    starsCount_other: "{{count}} stars",
+    review: "Review (optional)",
+    markdownHint: "You can use Markdown.",
+    editNamed: "Edit your rating of {{title}}",
+    deleteNamed: "Delete your rating of {{title}}",
+    confirmDeleteRating:
+      "Delete your rating of “{{title}}”? You will no longer see the ratings of others.",
+    confirmDeleteReview:
+      "Delete your rating AND your review of “{{title}}”? Your review text is lost for good. You will no longer see the ratings of others.",
+    confirmClearReview:
+      "Delete your review of “{{title}}”? The text is lost for good.",
+    failed: "The action failed",
+    archiveNamed: "Archive {{title}}",
+    archive: "Archive",
+    confirmWinner:
+      "Archive the winner “{{title}}” as read? Members get their credits back and see the votes as history. You cannot move it back. Cancel keeps it nominated; the new phase starts in both cases.",
+    confirmArchive:
+      "Archive “{{title}}” as read? Members get their credits back. Everyone can see the current votes for it as history. You cannot move it back.",
+    confirmDeleteBook:
+      "Delete “{{title}}” and all ratings and reviews of it? You cannot undo this.",
   },
   voting: {
     vote: "Vote",
@@ -278,7 +312,8 @@ export const en = {
     clearPasswordOf: "Clear password of {{name}}",
     clearPassword: "Clear password",
     deleteNamed: "Delete {{name}}",
-    deleteConfirm: "Delete {{name}} and their votes?",
+    deleteConfirm:
+      "Delete {{name}} and their votes, ratings and reviews? You cannot undo this.",
     nominatedBooks: "Nominated Books",
     noNominations: "No nominations yet.",
     backlog: "Backlog",

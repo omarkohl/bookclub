@@ -7,6 +7,10 @@ import (
 	"github.com/omar/bookclub/internal/model"
 )
 
+// bookColumns are the columns of model.Book, in the order of its scans.
+const bookColumns = `id, title, authors, COALESCE(description,''), COALESCE(link,''),
+	nominated_by, CASE WHEN archived_at IS NULL THEN status ELSE 'archived' END, created_at`
+
 type BookStore struct {
 	db *sql.DB
 }
@@ -31,9 +35,7 @@ func (s *BookStore) Create(book *model.Book) (*model.Book, error) {
 func (s *BookStore) GetByID(id int) (*model.Book, error) {
 	b := &model.Book{}
 	err := s.db.QueryRow(
-		`SELECT id, title, authors, COALESCE(description,''), COALESCE(link,''),
-		        nominated_by, status, created_at
-		 FROM books WHERE id = ?`, id,
+		`SELECT `+bookColumns+` FROM books WHERE id = ?`, id,
 	).Scan(&b.ID, &b.Title, &b.Authors, &b.Description, &b.Link,
 		&b.NominatedBy, &b.Status, &b.CreatedAt)
 	if err != nil {
@@ -52,9 +54,7 @@ func (s *BookStore) ListBacklog() ([]model.Book, error) {
 
 func (s *BookStore) listByStatus(status string) ([]model.Book, error) {
 	rows, err := s.db.Query(
-		`SELECT id, title, authors, COALESCE(description,''), COALESCE(link,''),
-		        nominated_by, status, created_at
-		 FROM books WHERE status = ? ORDER BY created_at DESC`, status,
+		`SELECT `+bookColumns+` FROM books WHERE status = ? AND archived_at IS NULL ORDER BY created_at DESC`, status,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list books (status=%s): %w", status, err)
@@ -75,9 +75,7 @@ func (s *BookStore) listByStatus(status string) ([]model.Book, error) {
 
 func (s *BookStore) ListAll() ([]model.Book, error) {
 	rows, err := s.db.Query(
-		`SELECT id, title, authors, COALESCE(description,''), COALESCE(link,''),
-		        nominated_by, status, created_at
-		 FROM books ORDER BY created_at DESC`,
+		`SELECT ` + bookColumns + ` FROM books ORDER BY created_at DESC`,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list all books: %w", err)
@@ -124,7 +122,7 @@ func (s *BookStore) MoveToBacklog(id int) error {
 	}
 
 	result, err := tx.Exec(
-		"UPDATE books SET status = 'backlog', nominated_by = NULL WHERE id = ?", id,
+		"UPDATE books SET status = 'backlog', nominated_by = NULL WHERE id = ? AND archived_at IS NULL", id,
 	)
 	if err != nil {
 		return fmt.Errorf("move book %d to backlog: %w", id, err)
@@ -151,9 +149,7 @@ func (s *BookStore) Delete(id int) error {
 func (s *BookStore) GetNominationByParticipant(participantID int) (*model.Book, error) {
 	b := &model.Book{}
 	err := s.db.QueryRow(
-		`SELECT id, title, authors, COALESCE(description,''), COALESCE(link,''),
-		        nominated_by, status, created_at
-		 FROM books WHERE nominated_by = ? AND status = 'nominated'`, participantID,
+		`SELECT `+bookColumns+` FROM books WHERE nominated_by = ? AND status = 'nominated'`, participantID,
 	).Scan(&b.ID, &b.Title, &b.Authors, &b.Description, &b.Link,
 		&b.NominatedBy, &b.Status, &b.CreatedAt)
 	if err != nil {
@@ -184,7 +180,7 @@ func (s *BookStore) NominateFromBacklog(bookID, participantID int) (*model.Book,
 
 	// Move backlog book to nominated
 	result, err := tx.Exec(
-		"UPDATE books SET status = 'nominated', nominated_by = ? WHERE id = ? AND status = 'backlog'",
+		"UPDATE books SET status = 'nominated', nominated_by = ? WHERE id = ? AND status = 'backlog' AND archived_at IS NULL",
 		participantID, bookID,
 	)
 	if err != nil {

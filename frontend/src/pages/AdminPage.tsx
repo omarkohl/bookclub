@@ -7,7 +7,9 @@ import type {
   Settings,
   ParticipantStat,
   Phase,
+  BookScore,
 } from "../types";
+import { getApiBase } from "../api";
 import { PHASES } from "../phases";
 import { ScheduleForm } from "../components/ScheduleForm";
 import { BookCard } from "../components/BookCard";
@@ -55,8 +57,47 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     },
   });
 
+  const archiveBook = async (id: number) => {
+    const res = await fetch(`${apiBase}/books/${id}/archive`, {
+      method: "POST",
+    });
+    if (!res.ok) throw new Error("Failed to archive book");
+  };
+
+  // A new round after the reveal: the club probably reads the winner now, so
+  // offer to archive it. This must happen while its votes still exist.
+  const offerToArchiveWinners = async () => {
+    const [scoresRes, booksRes] = await Promise.all([
+      fetch(`${getApiBase()}/scores`),
+      fetch(`${apiBase}/books`),
+    ]);
+    if (!scoresRes.ok || !booksRes.ok) {
+      throw new Error("Failed to find the winning book");
+    }
+    const scores: BookScore[] = await scoresRes.json();
+    const nominated = ((await booksRes.json()) as Book[]).filter(
+      (b) => b.status === "nominated",
+    );
+    const scoreOf = (b: Book) =>
+      scores.find((s) => s.book_id === b.id)?.score ?? 0;
+    const best = Math.max(0, ...nominated.map(scoreOf));
+    // With a tie, ask for each: the group decides which one it reads.
+    for (const book of nominated) {
+      if (
+        best > 0 &&
+        scoreOf(book) === best &&
+        window.confirm(t("archive.confirmWinner", { title: book.title }))
+      ) {
+        await archiveBook(book.id);
+      }
+    }
+  };
+
   const setPhaseMutation = useMutation({
     mutationFn: async (phase: Phase) => {
+      if (phase === "nominating" && settings?.phase === "revealed") {
+        await offerToArchiveWinners();
+      }
       const res = await fetch(`${apiBase}/phase`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -68,8 +109,10 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
       }
       return res.json();
     },
-    onSuccess: () => {
+    // Also after an error: a book may be archived already.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "settings"] });
+      queryClient.invalidateQueries({ queryKey: ["admin", "books"] });
     },
   });
 
@@ -393,6 +436,30 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
     createMutation.mutate(name);
   };
 
+  const archiveMutation = useMutation({
+    mutationFn: archiveBook,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "books"] });
+    },
+  });
+
+  const archiveButton = (book: Book) => (
+    <button
+      onClick={() => {
+        if (
+          window.confirm(t("archive.confirmArchive", { title: book.title }))
+        ) {
+          archiveMutation.mutate(book.id);
+        }
+      }}
+      disabled={archiveMutation.isPending}
+      aria-label={t("archive.archiveNamed", { title: book.title })}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2 disabled:opacity-50"
+    >
+      <CheckIcon /> {t("archive.archive")}
+    </button>
+  );
+
   const handleDeleteBook = (id: number) => {
     if (!window.confirm(t("common.confirmDeleteBook"))) return;
     deleteBookMutation.mutate(id);
@@ -400,6 +467,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
 
   const nominatedBooks = books.filter((b) => b.status === "nominated");
   const backlogBooks = books.filter((b) => b.status === "backlog");
+  const archivedBooks = books.filter((b) => b.status === "archived");
   const filteredBacklog = (() => {
     if (!backlogSearch.trim()) return backlogBooks;
     const q = backlogSearch.toLowerCase();
@@ -837,6 +905,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                         >
                           <ArchiveIcon /> {t("common.moveToBacklog")}
                         </button>
+                        {archiveButton(book)}
                         <button
                           onClick={() => handleDeleteBook(book.id)}
                           disabled={deleteBookMutation.isPending}
@@ -1033,6 +1102,7 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
                         >
                           <StarIcon /> {t("common.nominate")}
                         </button>
+                        {archiveButton(book)}
                         <button
                           onClick={() => handleDeleteBook(book.id)}
                           disabled={deleteBookMutation.isPending}
@@ -1052,6 +1122,67 @@ export function AdminPage({ apiBase }: { apiBase: string }) {
           </ul>
         )}
       </section>
+
+      {archivedBooks.length > 0 && (
+        <section className="mt-8">
+          <h2 className="text-lg font-semibold">{t("archive.heading")}</h2>
+          <ul className="mt-3 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
+            {archivedBooks.map((book) => (
+              <li key={book.id} className="px-4 py-3">
+                {editingBookId === book.id ? (
+                  <BookEditForm
+                    book={book}
+                    onSave={(data) =>
+                      editBookMutation.mutate({ bookId: book.id, data })
+                    }
+                    onCancel={() => setEditingBookId(null)}
+                    isPending={editBookMutation.isPending}
+                  />
+                ) : (
+                  <BookCard
+                    book={book}
+                    expanded={expandedBookId === book.id}
+                    onToggle={() => toggleExpanded(book.id)}
+                    actions={
+                      <>
+                        <button
+                          onClick={() => setEditingBookId(book.id)}
+                          aria-label={t("book.editNamed", {
+                            title: book.title,
+                          })}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-stone-600 transition-colors hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-stone-400 focus:ring-offset-2"
+                        >
+                          <PencilIcon /> {t("common.edit")}
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                t("archive.confirmDeleteBook", {
+                                  title: book.title,
+                                }),
+                              )
+                            ) {
+                              deleteBookMutation.mutate(book.id);
+                            }
+                          }}
+                          disabled={deleteBookMutation.isPending}
+                          aria-label={t("book.deleteNamed", {
+                            title: book.title,
+                          })}
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-red-400 transition-colors hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2 disabled:opacity-50"
+                        >
+                          <TrashIcon /> {t("common.delete")}
+                        </button>
+                      </>
+                    }
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

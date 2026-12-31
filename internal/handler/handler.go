@@ -39,7 +39,10 @@ func parseIDFromPath(path, prefix string) (int, bool) {
 	return id, true
 }
 
-const nominationsClosed = "nominations are closed in this phase"
+const (
+	nominationsClosed = "nominations are closed in this phase"
+	archivedReadOnly  = "only an admin can change an archived book"
+)
 
 // requirePhase returns the settings if the club is in one of the allowed
 // phases. Otherwise it writes 409 with msg and returns ok=false.
@@ -295,6 +298,8 @@ func New(db *sql.DB, cfg Config) http.Handler {
 	registerScheduleRoutes(adminMux, adminPrefix, ss, present, cfg.Now)
 	registerNotificationRoutes(mux, apiPrefix, sess, store.NewNotificationStore(db))
 
+	registerArchiveRoutes(mux, adminMux, apiPrefix, adminPrefix, sess, bs, store.NewArchiveStore(db), cfg.Now)
+
 	// Admin API: preview credit budget change.
 	adminMux.HandleFunc(adminPrefix+"settings/budget-preview", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -480,6 +485,10 @@ func New(db *sql.DB, cfg Config) http.Handler {
 				writeError(w, http.StatusInternalServerError, "failed to get book")
 				return
 			}
+			if book.Status == "archived" {
+				writeError(w, http.StatusForbidden, archivedReadOnly)
+				return
+			}
 			if book.Status == "nominated" && (book.NominatedBy == nil || *book.NominatedBy != pid) {
 				writeError(w, http.StatusForbidden, "only the nominator can edit their nomination")
 				return
@@ -503,6 +512,10 @@ func New(db *sql.DB, cfg Config) http.Handler {
 					return
 				}
 				writeError(w, http.StatusInternalServerError, "failed to get book")
+				return
+			}
+			if book.Status == "archived" {
+				writeError(w, http.StatusForbidden, archivedReadOnly)
 				return
 			}
 			if book.Status == "nominated" {

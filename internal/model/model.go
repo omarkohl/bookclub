@@ -61,6 +61,27 @@ type Book struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// ArchivedBook is a book the club has read, as one member sees it.
+type ArchivedBook struct {
+	Book
+	// MyRating is the member's own rating; nil if there is none.
+	MyRating *Rating `json:"my_rating"`
+	// Ratings are those of the other members. Empty until the member rates.
+	Ratings []Rating `json:"ratings"`
+	// Votes and Score are how the book stood in the vote when it was
+	// archived; everyone sees them.
+	Votes []VoteDetail `json:"votes"`
+	Score float64      `json:"score"`
+}
+
+// Rating is a member's opinion of an archived book.
+type Rating struct {
+	// Name of the member; empty for the own rating.
+	Name   string `json:"name,omitempty"`
+	Stars  int    `json:"stars"`
+	Review string `json:"review"`
+}
+
 type Vote struct {
 	ParticipantID int `json:"participant_id"`
 	BookID        int `json:"book_id"`

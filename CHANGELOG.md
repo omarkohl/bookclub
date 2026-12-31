@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Upgrade notes
+
+- Back up the database before you upgrade
+
+### Added
+
+- Admins can archive read books. Members can rate them (1 to 10 stars) and write reviews, and see those of others after their own rating
+- Archived books show how members had voted on them
+- A new round after the reveal offers to archive the winning book
+- In-app reminder to rate a read book, shown at most twice
+- Markdown in book descriptions and reviews
+
 ## [0.6.0] - 2026-12-25
 
 ### Upgrade notes
