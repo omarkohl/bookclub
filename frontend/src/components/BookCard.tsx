@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Book } from "../types";
+import { Markdown } from "./Markdown";
 
 const PREVIEW_LENGTH = 200;
 
@@ -42,62 +43,41 @@ export function BookCard({
           </p>
         ) : (
           previewText && (
-            <p
+            <div
               className={`mt-2 text-sm text-stone-600${hasMore ? " cursor-pointer" : ""}`}
               onClick={hasMore ? onToggle : undefined}
             >
-              {expanded ? (
-                <>
-                  {book.description && (
-                    <span className="text-stone-600">{book.description}</span>
-                  )}
-                  {book.link && (
-                    <>
-                      <br />
-                      <a
-                        href={book.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-blue-600 underline hover:text-blue-800"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        {book.link}
-                      </a>
-                    </>
-                  )}
-                  {hasMore && (
-                    <button
-                      type="button"
-                      className="ml-1 text-stone-400"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggle();
-                      }}
-                    >
-                      {t("book.less")}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  {previewText.length > PREVIEW_LENGTH
+              <Markdown
+                text={
+                  !expanded && previewText.length > PREVIEW_LENGTH
                     ? previewText.slice(0, PREVIEW_LENGTH) + "…"
-                    : previewText}
-                  {hasMore && (
-                    <button
-                      type="button"
-                      className="ml-1 text-stone-400"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggle();
-                      }}
-                    >
-                      {t("book.more")}
-                    </button>
-                  )}
-                </>
+                    : book.description || previewText
+                }
+              />
+              {expanded && book.description && book.link && (
+                <a
+                  href={book.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="break-all text-blue-600 underline hover:text-blue-800"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {book.link}
+                </a>
               )}
-            </p>
+              {hasMore && (
+                <button
+                  type="button"
+                  className="ml-1 text-stone-400"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggle();
+                  }}
+                >
+                  {expanded ? t("book.less") : t("book.more")}
+                </button>
+              )}
+            </div>
           )
         )}
       </div>
