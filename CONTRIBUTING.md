@@ -22,13 +22,13 @@ make build          # Build frontend + Go binary → bin/bookclub
 make test           # Run all tests
 make lint           # Run all linters
 make fmt            # Format all code
-make dev-all        # Start backend + frontend with HMR
+make dev            # Start backend + frontend with HMR
 ```
 
 ## Development (iterating on both frontend and backend)
 
 ```sh
-make dev-all
+make dev
 ```
 
 This starts the Go backend on `:8080` and the Vite dev server on `:5173` with HMR. The Vite dev server proxies `/api/*` requests to the Go backend.
@@ -36,12 +36,20 @@ This starts the Go backend on `:8080` and the Vite dev server on `:5173` with HM
 - User UI: `http://localhost:5173/club/`
 - Admin UI: `http://localhost:5173/club/admin/`
 
-Uses the default club secret (`club`). On a fresh database the backend logs a setup link to create the first admin (replace `:8080` with `:5173` to open it through Vite). To use a custom secret:
+Uses the default club secret (`club`) and the database `bin/dev.db`, which is deleted and filled with demo data on each start. Log in as the admin `Olga` with password `secret123`; the other members need no password.
+
+To start with an empty database:
 
 ```sh
-BOOKCLUB_CLUB_SECRET=myclub make dev-backend
-# In another terminal:
-make dev
+make dev SEED=0
+```
+
+The backend then logs a setup link to create the first admin.
+
+To use a custom secret:
+
+```sh
+BOOKCLUB_CLUB_SECRET=myclub make dev
 ```
 
 Then open `http://localhost:5173/myclub/` and `http://localhost:5173/myclub/admin/`.
@@ -79,7 +87,7 @@ docker run -p 8080:8080 \
 
 ## Seeding Test Data
 
-With the server running, generate a realistic dataset (5 participants, 5 nominated books, 3 backlog books, votes):
+`make dev` does this automatically. To seed another running server, generate a realistic dataset (5 participants, 5 nominated books, 3 backlog books, votes):
 
 ```sh
 go run ./cmd/seed -admin-name Olga -admin-password secret123

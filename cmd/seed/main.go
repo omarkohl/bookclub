@@ -4,8 +4,12 @@
 //
 //	go run ./cmd/seed [flags]
 //
+// With -db it needs no running server: it creates a demo club, including the
+// admin, in a new database.
+//
 // Flags:
 //
+//	-db         Database to fill; ignores the flags below
 //	-base-url   Base URL of the running server (default: http://localhost:8080)
 //	-club            Club secret (default: club)
 //	-admin-name      Name of an existing admin (required)
@@ -25,7 +29,17 @@ import (
 	"log"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"strings"
+
+	"github.com/omar/bookclub/internal/handler"
+	"github.com/omar/bookclub/internal/store"
+)
+
+// The admin of a database made with -db.
+const (
+	demoAdminName     = "Olga"
+	demoAdminPassword = "secret123"
 )
 
 func main() {
@@ -33,7 +47,13 @@ func main() {
 	clubSecret := flag.String("club", "club", "club secret")
 	adminName := flag.String("admin-name", "", "name of an existing admin")
 	adminPassword := flag.String("admin-password", "", "password of that admin")
+	dbPath := flag.String("db", "", "create demo data in this new database, without a server")
 	flag.Parse()
+	if *dbPath != "" {
+		must(seedDatabase(*dbPath))
+		fmt.Printf("  admin: %s / %s (other members need no password)\n", demoAdminName, demoAdminPassword)
+		return
+	}
 	if *adminName == "" || *adminPassword == "" {
 		log.Fatal("-admin-name and -admin-password are required")
 	}
@@ -45,6 +65,45 @@ func main() {
 	}
 	s.admin = s.login(s.adminID(*adminName), *adminPassword)
 	s.run()
+}
+
+// seedDatabase creates the demo admin and data in the database at path. It
+// refuses a database that already has an admin.
+func seedDatabase(path string) error {
+	db, err := store.New(path)
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() { _ = db.Close() }()
+	admins, err := store.NewParticipantStore(db).CountAdmins()
+	if err != nil {
+		return fmt.Errorf("count admins: %w", err)
+	}
+	if admins > 0 {
+		return fmt.Errorf("%s already has an admin; not seeding it", path)
+	}
+	token, err := store.NewSetupTokenStore(db).CreateBootstrap()
+	if err != nil {
+		return fmt.Errorf("create setup link: %w", err)
+	}
+
+	// A private in-process server, so the data goes through the real API.
+	srv := httptest.NewServer(handler.New(db, handler.Config{ClubSecret: "seed"}))
+	defer srv.Close()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return err
+	}
+	s := &seeder{
+		admin:     &http.Client{Jar: jar},
+		userBase:  srv.URL + "/api/seed",
+		adminBase: srv.URL + "/api/seed/admin",
+		users:     map[int]*http.Client{},
+	}
+	s.post(s.admin, s.userBase+"/setup/"+token,
+		map[string]string{"name": demoAdminName, "password": demoAdminPassword}, nil)
+	s.run()
+	return nil
 }
 
 type seeder struct {
